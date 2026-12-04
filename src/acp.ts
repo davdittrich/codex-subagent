@@ -1394,7 +1394,8 @@ export class AcpRunner {
           }
         }
 
-        logTurnEnd(claimedSessionId ?? null, cancelCode);
+        // An abort in the closing-wait or during initialize: the session setup never began, so no turn event.
+        if (conn && !waitingOnPreReadyAbort) logTurnEnd(claimedSessionId ?? null, cancelCode);
 
         const failed = this.makeError(
           timedOut && !replyOverflowed ? "timeout" : "protocol_error",

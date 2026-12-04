@@ -627,6 +627,48 @@ describe("CUJ 3 & CUJ 4: Parallel sessions, overlap guard, cancellation, and tea
     });
   });
 
+  it("logs no turn event when a call times out while waiting for the previous child to close", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-closing-"));
+    const logFile = path.join(tmpDir, "codex.jsonl");
+    try {
+      await withMcpClient(
+        { CODEX_SUBAGENT_CANCEL_GRACE_MS: "50", CODEX_SUBAGENT_LOG_FILE: logFile },
+        async (client) => {
+          const sid = parseToolJson(
+            await client.callTool({ name: "codex_run", arguments: { prompt: "init" } }),
+          ).session_id as string;
+          // The timeout kills the child, but a detached grandchild holds stdout, so close lags.
+          const t2 = await client.callTool({
+            name: "codex_run",
+            arguments: {
+              session_id: sid,
+              prompt: "x [HOLD_STDIO:1500] [SLOW:2000] [HANG_CANCEL]",
+              timeout_ms: 100,
+            },
+          });
+          assert.equal(parseToolJson(t2).error_code, "timeout");
+          const mark = fs.readFileSync(logFile, "utf8").trim().split("\n").length;
+          // This call times out inside the closing-wait, before any child exists for it.
+          const t3 = await client.callTool({
+            name: "codex_run",
+            arguments: { session_id: sid, prompt: "p", timeout_ms: 100 },
+          });
+          assert.equal(parseToolJson(t3).error_code, "timeout");
+          const later = fs
+            .readFileSync(logFile, "utf8")
+            .trim()
+            .split("\n")
+            .slice(mark)
+            .map((l) => JSON.parse(l) as Record<string, unknown>)
+            .filter((e) => e.event === "turn_start" || e.event === "turn_end");
+          assert.deepEqual(later, []);
+        },
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("cleans up child process on MCP stdin EOF", async () => {
     let childPid = 0;
     await withMcpClient({}, async (client) => {
@@ -1115,6 +1157,16 @@ describe("authentication and child start", () => {
     const ends = countOf(events, "turn_end");
     assert.equal(ends.length, 1);
     assert.equal(ends[0].error_code, "protocol_error");
+  });
+
+  it("logs no turn event when a call times out during initialize", async () => {
+    const { events, errorCode } = await logEventsOf(
+      { FAKE_ACP_INIT_DELAY_MS: "1000" },
+      { prompt: "hi", timeout_ms: 100 },
+    );
+    assert.equal(errorCode, "timeout");
+    assert.equal(countOf(events, "turn_start").length, 0);
+    assert.equal(countOf(events, "turn_end").length, 0);
   });
 
   it("ignores OPENAI_API_KEY", async () => {

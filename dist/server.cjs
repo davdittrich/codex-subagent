@@ -38121,7 +38121,7 @@ var AcpRunner = class {
             this.retireConn(conn);
           }
         }
-        logTurnEnd(claimedSessionId ?? null, cancelCode);
+        if (conn && !waitingOnPreReadyAbort) logTurnEnd(claimedSessionId ?? null, cancelCode);
         const failed = this.makeError(
           timedOut && !replyOverflowed ? "timeout" : "protocol_error",
           replyOverflowed ? "ACP response exceeded 4 MiB limit." : timedOut ? `codex_run timed out after ${req.timeoutMs} ms.` : "codex_run was cancelled by the client.",

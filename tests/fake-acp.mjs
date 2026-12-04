@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 
@@ -154,18 +155,23 @@ rl.on("line", async (line) => {
       err(id, -32602, "invalid initialize params");
       return;
     }
-    writeMsg({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        protocolVersion: Number(process.env.FAKE_ACP_PROTOCOL_VERSION || 1),
-        agentCapabilities: { loadSession: true },
-        authMethods: [
-          { id: "api-key", name: "API Key" },
-          { id: "chat-gpt", name: "ChatGPT" },
-        ],
-      },
-    });
+    // FAKE_ACP_INIT_DELAY_MS=n: the initialize result arrives n ms after the request.
+    const initResult = () =>
+      writeMsg({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: Number(process.env.FAKE_ACP_PROTOCOL_VERSION || 1),
+          agentCapabilities: { loadSession: true },
+          authMethods: [
+            { id: "api-key", name: "API Key" },
+            { id: "chat-gpt", name: "ChatGPT" },
+          ],
+        },
+      });
+    const initDelay = Number(process.env.FAKE_ACP_INIT_DELAY_MS || 0);
+    if (initDelay > 0) setTimeout(initResult, initDelay);
+    else initResult();
     return;
   }
 
@@ -348,6 +354,14 @@ rl.on("line", async (line) => {
     process.stderr.write(`${leaked}\n`);
     err(id, -32000, `Command failed: ${leaked}`);
     return;
+  }
+  // [HOLD_STDIO:n]: a detached grandchild keeps stdout open n ms, so "close" lags the kill.
+  const hold = promptText.match(/\[HOLD_STDIO:(\d+)\]/);
+  if (hold) {
+    spawn(process.execPath, ["-e", `setTimeout(()=>{},${Number(hold[1])})`], {
+      detached: true,
+      stdio: ["ignore", "inherit", "ignore"],
+    }).unref();
   }
   const slowFail = promptText.match(/\[SLOW_FAIL:(\d+)\]/);
   if (slowFail) {

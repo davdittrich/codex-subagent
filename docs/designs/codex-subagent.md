@@ -1147,6 +1147,8 @@ Markers and switches:
     `protocol_error`.
   * `[PARTIAL]`: with `[SLOW:n]`, one reply chunk before the wait.
   * `[HANG_CANCEL]`: with `[SLOW:n]`, the turn ignores `session/cancel`.
+  * `[HOLD_STDIO:n]`: a detached grandchild keeps stdout open n ms, so the
+    child process group dies at once but `close` lags by up to n ms.
   * `[OVERFLOW_LINE]`: one stdout line over 4 MiB.
   * `[OVERFLOW_REPLY]`: five 1 MiB reply chunks.
   * `[MALFORMED_JSON]`: one stdout line that is not JSON.
@@ -1213,6 +1215,8 @@ Markers and switches:
     before it sends `_auth/status_update`, marks the key as accepted and
     returns its result. A second call can then start while the first
     `authenticate` is in flight.
+  * `FAKE_ACP_INIT_DELAY_MS=n`: the `initialize` result arrives n ms after
+    the request, so a call can time out during `initialize`.
   * `[USAGE_IN_UPDATE]`: on the `[SLOW:n]` path, the `usage_update` also
     carries `usage: {inputTokens: 1}`. A real `usage_update` has no
     `usage` key. The marker has no effect without `[SLOW:n]`.
@@ -1341,6 +1345,12 @@ New tests:
     model is unknown" (`LOG_FILE`; model `hydrogen`).
   * "logs one turn_end with protocol_error and no turn_start when the
     mode does not hold" (`FAKE_ACP_IGNORE_MODE`, `LOG_FILE`).
+  * "logs no turn event when a call times out while waiting for the
+    previous child to close" (`LOG_FILE`; `[HOLD_STDIO:1500] [SLOW:2000]
+    [HANG_CANCEL]` with `timeout_ms` 100, then a follow-up with `timeout_ms`
+    100).
+  * "logs no turn event when a call times out during initialize"
+    (`FAKE_ACP_INIT_DELAY_MS=1000`, `LOG_FILE`; `timeout_ms` 100).
   * "maps -32603 workspace requirements to auth_required"
     (`FAKE_ACP_WORKSPACE_REQ`).
   * "re-authenticates after session/load fails with -32000 when
@@ -1379,7 +1389,7 @@ Coverage. Each CUJ and Goal maps to a test or a smoke item:
 | Tier resolution | routing "unknown model…" row and "resolves tiers on the API-key list" |
 | Authentication | the e2e tests from "authenticates once…" to "re-authenticates after session/load…"; smoke 14 |
 | Runner behaviours | the ported e2e rows; smoke 10 |
-| Turn log pairing | e2e "logs one turn_end with auth_required and no turn_start when setup fails on login", "logs one turn_end with model_not_found and no turn_start when the model is unknown" and "logs one turn_end with protocol_error and no turn_start when the mode does not hold" |
+| Turn log pairing | e2e "logs one turn_end with auth_required and no turn_start when setup fails on login", "logs one turn_end with model_not_found and no turn_start when the model is unknown", "logs one turn_end with protocol_error and no turn_start when the mode does not hold", "logs no turn event when a call times out while waiting for the previous child to close" and "logs no turn event when a call times out during initialize" |
 | Reported model | e2e "reports the model from model_usage, else from the last model set" |
 | No key in server text | e2e "never writes a planted key…"; routing "removes the CODEX_API_KEY value and any sk- token" |
 
