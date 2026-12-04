@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run ci
+      # The committed bundle must equal a fresh build.
+      - run: git diff --exit-code dist/server.cjs
+      - uses: rvben/rumdl@v0
+        with:
+          path: .
+      # Each gate below runs a positive control first, so a broken pattern cannot pass silently.
+      - name: Grep gate (agy names must not ship)
+        run: |
+          pat='\bagy\b|gemini|antigravity|bwrap|autofs|hydrogen|neon|carbon|orchestrator'
+          tmp=$(mktemp)
+          echo hydrogen > "$tmp"
+          grep -q -i -E "$pat" "$tmp" || { echo "positive control failed"; exit 1; }
+          rm -f "$tmp"
+          if grep -R -n -i -E "$pat" src package.json .claude-plugin commands skills; then
+            exit 1
+          fi
+      - name: Secrets scan
+        run: |
+          pat='sk-[A-Za-z0-9_-]{20,}|Bearer [A-Za-z0-9._-]{20,}'
+          tmp=$(mktemp)
+          echo 'sk-abcdefghijklmnopqrstuvwxyz' > "$tmp"
+          grep -q -E "$pat" "$tmp" || { echo "positive control failed"; exit 1; }
+          rm -f "$tmp"
+          if grep -R -n -E "$pat" tests/fixtures; then
+            exit 1
+          fi
+      - name: Privacy check
+        run: |
+          tmp=$(mktemp)
+          # Plan names: every label and plan must be on the allow-list.
+          plans() {
+            jq -r 'select(.method == "_auth/status_update") | .params.authStatus | .label, (.account.plan // empty)' "$@" | sort -u | grep -v -x -F -f tests/privacy-allowlist.txt || true
+          }
+          echo '{"method":"_auth/status_update","params":{"authStatus":{"kind":"account","label":"Other Plan"}}}' > "$tmp"
+          test -n "$(plans "$tmp")" || { echo "plan control failed"; exit 1; }
+          out=$(plans tests/fixtures/*.ndjson)
+          if [ -n "$out" ]; then echo "$out"; exit 1; fi
+          # Paths and emails.
+          pe='/home/|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z.]{2,}'
+          echo '/home/x' > "$tmp"
+          grep -q -E "$pe" "$tmp" || { echo "path control failed"; exit 1; }
+          if grep -R -n -E "$pe" tests/fixtures; then exit 1; fi
+          # Review records: a home path with a user name. The prose there quotes the bare patterns.
+          echo '/home/x/y' > "$tmp"
+          grep -q -E '/home/[A-Za-z0-9_-]+/' "$tmp" || { echo "record path control failed"; exit 1; }
+          if grep -R -n -E '/home/[A-Za-z0-9_-]+/' review-round-1 review-round-2 review-round-3; then exit 1; fi
+          # Paths split across message chunks: join each fixture's chunk text first.
+          joined() {
+            for f in "$@"; do
+              jq -j 'select(.params.update.sessionUpdate? == "agent_message_chunk") | .params.update.content.text' "$f"
+              echo
+            done
+          }
+          printf '%s\n%s\n' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"/ho"}}}}' '{"params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"me/x"}}}}' > "$tmp"
+          joined "$tmp" | grep -q '/home/' || { echo "split-path control failed"; exit 1; }
+          rm -f "$tmp"
+          if joined tests/fixtures/*.ndjson | grep -n '/home/'; then exit 1; fi
+      - name: Validate Claude plugin
+        run: |
+          if command -v claude >/dev/null 2>&1; then
+            claude plugin validate . --strict
+          else
+            echo "claude CLI not installed; skipping plugin validate"
+          fi

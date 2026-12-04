@@ -1,0 +1,6 @@
+node_modules/
+.beads/
+.beads.gate.lock
+CLAUDE.md
+.serena/
+.rumdl_cache/

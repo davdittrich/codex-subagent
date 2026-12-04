@@ -1,0 +1,59 @@
+{
+  "name": "codex-subagent",
+  "version": "0.1.0",
+  "description": "Run OpenAI Codex models as multi-turn Claude Code subagents behind one MCP tool (codex_run).",
+  "author": {
+    "name": "Dennis Alexis Valin Dittrich"
+  },
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "openai",
+    "subagent",
+    "mcp",
+    "acp"
+  ],
+  "skills": [
+    "./skills/codex-subagent"
+  ],
+  "mcpServers": {
+    "codex-subagent": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/server.cjs"
+      ],
+      "env": {
+        "CODEX_SUBAGENT_CFG_ACP_CMD": "${user_config.acp_cmd}",
+        "CODEX_SUBAGENT_CFG_REVIEW_SKILL": "${user_config.review_skill}",
+        "CODEX_SUBAGENT_CFG_CANCEL_GRACE_MS": "${user_config.cancel_grace_ms}",
+        "CODEX_SUBAGENT_CFG_LOG_FILE": "${user_config.log_file}"
+      }
+    }
+  },
+  "userConfig": {
+    "review_skill": {
+      "type": "string",
+      "title": "Default review skill",
+      "description": "Codex skill used on review turns that pass no skill. Empty: use CODEX_SUBAGENT_REVIEW_SKILL, else none.",
+      "default": ""
+    },
+    "cancel_grace_ms": {
+      "type": "string",
+      "title": "Cancel grace (ms)",
+      "description": "Milliseconds to wait for a cancelled turn before the child is retired. Empty: use CODEX_SUBAGENT_CANCEL_GRACE_MS, else 5000.",
+      "default": ""
+    },
+    "log_file": {
+      "type": "string",
+      "title": "Lifecycle log file",
+      "description": "Path of a JSONL event log. Empty: use CODEX_SUBAGENT_LOG_FILE, else no log.",
+      "default": ""
+    },
+    "acp_cmd": {
+      "type": "string",
+      "title": "ACP command override",
+      "description": "JSON array: the command that starts codex-acp. Empty: use CODEX_SUBAGENT_ACP_CMD, else [\"codex-acp\"].",
+      "default": ""
+    }
+  }
+}

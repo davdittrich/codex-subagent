@@ -1,0 +1,9 @@
+[global]
+exclude = ["review-round-1", "review-round-2", "review-round-3", "review-context"]
+
+[MD013]
+code-blocks = false
+
+[MD041]
+# Command prompts in commands/*.md open with a front-matter `description`, not an H1.
+front-matter-title = "description"
