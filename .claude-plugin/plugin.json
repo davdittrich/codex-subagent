@@ -6,12 +6,16 @@
     "name": "Dennis Alexis Valin Dittrich"
   },
   "license": "MIT",
+  "homepage": "https://github.com/davdittrich/codex-subagent",
+  "repository": "https://github.com/davdittrich/codex-subagent",
   "keywords": [
     "codex",
     "openai",
     "subagent",
     "mcp",
-    "acp"
+    "acp",
+    "claude-code",
+    "claude-code-plugin"
   ],
   "skills": [
     "./skills/codex-subagent"

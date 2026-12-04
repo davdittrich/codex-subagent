@@ -3,7 +3,8 @@
 * **Author:** dd (called "the owner" below).
 * **Drafter:** the agent that wrote and revised this text.
 * **Decision labels:** "owner decision" and "Rejected by the owner" cite the
-  owner's record in `concepts_brief.md`. "Drafter's reason" marks a
+  owner's private notes (`concepts_brief.md` and `review-context/`, not
+  shipped in this repository). "Drafter's reason" marks a
   recommendation that awaits owner review. "Not selected" marks an
   alternative that is not chosen, with whose reason. "Accepted" marks a risk
   for which the design adds no mitigation. "Inferred" marks a claim that no
@@ -768,20 +769,17 @@ the design adds none (owner decision, `concepts_brief.md:293-294`).
 
 ## References
 
-* [concepts_brief.md](../../concepts_brief.md): brainstorm brief, spike
-  results and the owner's decisions (section "Decisions after design
-  review (2026-12-04)").
-* Review records: [round 1](../../review-round-1/consolidated_review_report.md),
-  [round 2](../../review-round-2/consolidated_review_report.md) and
-  [round 3](../../review-round-3/consolidated_review_report.md) (moved
-  there in Phase 3).
+* `concepts_brief.md`: brainstorm brief, spike results and the owner's
+  decisions (not shipped in this repository).
+* Review records of rounds 1 to 3 (`review-round-1/` to `review-round-3/`):
+  not shipped in this repository.
 * `agy-subagent` (sibling repository `~/Gemini/agy-subagent`): reference
   code, baseline commit `504ae4b`, and its design document
   `docs/designs/agy-subagent.md`.
 * [codex-acp README](https://github.com/agentclientprotocol/codex-acp),
-  saved as [review-context/codex-acp-readme.md](../../review-context/codex-acp-readme.md).
+  (a saved copy is not shipped).
 * [Codex MCP server removal](https://learn.chatgpt.com/docs/mcp-server),
-  saved as [review-context/codex-mcp-server-removal.md](../../review-context/codex-mcp-server-removal.md).
+  (a saved copy is not shipped).
 * Spike recordings: [tests/fixtures/](../../tests/fixtures/), recorded with
   [tests/record.mjs](../../tests/record.mjs).
 

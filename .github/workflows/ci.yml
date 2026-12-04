@@ -58,10 +58,6 @@ jobs:
           echo '/home/x' > "$tmp"
           grep -q -E "$pe" "$tmp" || { echo "path control failed"; exit 1; }
           if grep -R -n -E "$pe" tests/fixtures; then exit 1; fi
-          # Review records: a home path with a user name. The prose there quotes the bare patterns.
-          echo '/home/x/y' > "$tmp"
-          grep -q -E '/home/[A-Za-z0-9_-]+/' "$tmp" || { echo "record path control failed"; exit 1; }
-          if grep -R -n -E '/home/[A-Za-z0-9_-]+/' review-round-1 review-round-2 review-round-3; then exit 1; fi
           # Paths split across message chunks: join each fixture's chunk text first.
           joined() {
             for f in "$@"; do

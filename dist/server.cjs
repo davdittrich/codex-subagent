@@ -36662,6 +36662,9 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 var package_default = {
   name: "codex-subagent",
   version: "0.1.0",
+  description: "Run OpenAI Codex models as multi-turn Claude Code subagents behind one MCP tool (codex_run).",
+  repository: "github:davdittrich/codex-subagent",
+  license: "MIT",
   private: true,
   type: "module",
   engines: {

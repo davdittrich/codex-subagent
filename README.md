@@ -1,76 +1,75 @@
 # codex-subagent
 
-`codex-subagent` is a Claude Code plugin that runs OpenAI Codex models as
-multi-turn subagents. It exposes one MCP tool, `codex_run`, and four slash
-commands: `/codex-subagent:codex`, `/codex-subagent:codex-search`,
-`/codex-subagent:codex-review` and `/codex-subagent:codex-models`.
+Run OpenAI Codex models as subagents inside Claude Code.
 
-Claude Code's own subagents run Anthropic models only. This plugin gives
-Claude Code the contract of its sibling `agy-subagent` for Codex: `task_type`
-routing, warm sessions with crash recovery, timeouts that return a partial
-reply, `digest`, `json_schema` validation, and typed errors. The server starts
-one `codex-acp` child process (package `@agentclientprotocol/codex-acp`, which
-wraps `codex app-server`) and talks to it over the Agent Client Protocol.
+`codex-subagent` is a Claude Code plugin. It adds one MCP tool, `codex_run`,
+and four slash commands: `/codex-subagent:codex`, `/codex-subagent:codex-search`,
+`/codex-subagent:codex-review` and `/codex-subagent:codex-models`. Claude Code's
+built-in subagents run Anthropic models only. This plugin lets Claude hand a
+task to Codex, read the answer, and continue the same Codex session on the next
+turn.
 
-The design, with the evidence for each claim below, is in
-[docs/designs/codex-subagent.md](docs/designs/codex-subagent.md).
+Under the hood the server starts one `codex-acp` child process (package
+`@agentclientprotocol/codex-acp`, which wraps `codex app-server`) and speaks the
+Agent Client Protocol (ACP) to it over stdio.
+
+What you get:
+
+- Task routing by `task_type`: `search`, `review` or `code`.
+- Warm multi-turn sessions that survive a child crash.
+- A timeout that returns the partial reply instead of nothing.
+- `digest` mode for short answers, and `json_schema` validation for structured
+  output.
+- Typed errors, each with a hint for the next step.
 
 ## Prerequisites
 
 - Node.js 20 or newer.
-- `codex-acp` on `PATH`.
-- A Codex login (`codex login`, a ChatGPT subscription) or an API key in
+- `codex-acp` on your `PATH`.
+- A Codex login (`codex login`, with a ChatGPT subscription) or an API key in
   `CODEX_API_KEY`.
 
-## Installation
+## Install
 
-The repository ships a committed CommonJS bundle (`dist/server.cjs`), so the
-plugin needs no local build. Load it from a clone:
+Add the repository as a marketplace, then install the plugin:
+
+```text
+/plugin marketplace add davdittrich/codex-subagent
+/plugin install codex-subagent@codex-subagent
+```
+
+To try it from a clone instead:
 
 ```bash
 claude --plugin-dir /path/to/codex-subagent
 ```
 
-Run a command in its namespaced form, for example
-`/codex-subagent:codex <task>`.
-
-After a marketplace install, rollback is
-`claude plugin uninstall codex-subagent`. The repository has no published
-marketplace slug yet. The plugin uses its own
-names (`codex-subagent`, `codex_run`, `CODEX_SUBAGENT_*`), so it runs next to
-`agy-subagent`.
+The repository ships a built bundle (`dist/server.cjs`), so nothing needs a
+local build. Claude Code namespaces plugin commands, so run
+`/codex-subagent:codex <task>`. To remove the plugin, run
+`claude plugin uninstall codex-subagent`.
 
 ## Tiers
 
-Callers pick a model by tier: `luna`, `terra`, `sol` or `astra`, lowest first.
-The plugin contains no OpenAI model ids. The server resolves each tier against
-the live model list that `codex-acp` returns. The list depends on the account
-and the auth method.
+Pick a model by tier: `luna`, `terra`, `sol` or `astra`, lowest first. The
+plugin holds no OpenAI model ids. The server resolves each tier against the live
+model list that `codex-acp` returns, and that list depends on your account and
+auth method.
 
 A tier word matches a live id when it is a whole hyphen-separated part of the
-id. Among matches, the highest version wins. An id that equals a live id passes
-through unchanged. Anything else returns `model_not_found` and lists the live
-ids. With no `model`, the default is `luna` for all three task types. If no
-live `luna` exists, every call without `model` returns `model_not_found`.
+id. Among matches, the highest version wins. An exact live id passes through
+unchanged. Anything else returns `model_not_found` and lists the live ids. With
+no `model`, the default is `luna`. If no live `luna` exists, every call without
+`model` returns `model_not_found`.
 
-| Tier | ChatGPT login list | API-key list |
-| --- | --- | --- |
-| `luna` | `gpt-6-luna` | `gpt-6-luna` |
-| `terra` | `gpt-6.1-terra` | `gpt-5.6-terra` |
-| `sol` | `gpt-6.1-sol` | `gpt-6.1-sol` |
-| `astra` | `model_not_found` | `gpt-6-astra` |
-
-The two lists come from one spike on 2026-12-04:
+On 2026-12-04 the two account types listed these models:
 
 - ChatGPT login: `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`,
   `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`.
 - API key: `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`,
   `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`.
 
-The `luna` and `sol` cells of the API-key column follow from the rule; the
-spike did not resolve them. `gpt-5.5` has no tier word. Pass its exact id.
-The agy names `hydrogen`, `neon`, `carbon` and `orchestrator` return
-`model_not_found`.
+`gpt-5.5` has no tier word, so pass its exact id.
 
 ## Session mode
 
@@ -88,24 +87,25 @@ The session mode is the only sandbox control. The first matching row wins.
 
 The server sets the mode on every turn and reads it back. If it does not hold,
 the call returns `protocol_error` and sends no prompt. The server never selects
-`agent` or `agent-full-access`.
+the `agent` or `agent-full-access` modes.
 
 In `read-only` a write does not happen, and a refused command may leave no
 `execute` call in `tool_calls`. A read outside the workspace works, and so does
-web search. No record shows whether Codex runs shell commands in this mode
-(`docs/live-smoke.md`, item 3).
+web search. Whether Codex runs shell commands in this mode is not recorded
+(`docs/live-smoke.md`, item 3). `deny_exec` is accepted and has no effect;
+`read_only` is the only hard switch.
 
 ## `thought_level`
 
-`thought_level` maps to Codex's `reasoning_effort`. The defaults are `search`
-`medium`, `review` `high` and `code` `medium`. A value you pass is checked
-against the live list of the session's model, after the model is set. A value
-outside the list returns `invalid_request` and names the live values. The list
-depends on the model: `gpt-5.6-sol` offers `low` to `ultra`, and `gpt-6-luna`
-offers `low` to `max`.
+`thought_level` maps to Codex's `reasoning_effort`. The defaults are `medium`
+for `search`, `high` for `review` and `medium` for `code`. The server checks a
+value you pass against the live list of the session's model, after it sets the
+model. A value outside the list returns `invalid_request` and names the live
+values. The list depends on the model: `gpt-5.6-sol` offers `low` to `ultra`,
+and `gpt-6-luna` offers `low` to `max`.
 
-The server rejects `ultra`: Codex uses it for automatic task delegation, and
-the cost and behaviour of that work are untested.
+The server rejects `ultra`. Codex uses it for automatic task delegation, and the
+cost and behaviour of that work are untested.
 
 ## Authentication
 
@@ -128,25 +128,6 @@ Codex accepts a saved ChatGPT login or an API key. The server uses only
   `unknown`. The server never reads `~/.codex/auth.json`, and never returns the
   account email or plan.
 
-## Differences from `agy_run`
-
-This is the list of contract and behaviour changes.
-
-| Area | `agy_run` | `codex_run` |
-| --- | --- | --- |
-| `deny_exec` | rejects execute permission requests; warns when it could not | accepted, no effect, no warning; `read_only` is the only hard switch |
-| `DENY_READONLY_EXEC` setting | default `deny_exec` for non-`code` turns | dropped |
-| `read_only` | absent | new boolean; see Session mode |
-| Sandbox | agy's sandbox; `deny_exec` gates execute requests | the Session mode table; a cold load runs `read-only` |
-| `/codex-review` | `deny_exec: true` | no `deny_exec`; `workspace-write` with a prompt line |
-| Model aliases | `hydrogen`, `neon`, `carbon`, `orchestrator` | `model_not_found` |
-| Missing tier | falls back to the next model of a ladder | `model_not_found`; no fallback |
-| `thought_level` values | fixed list | the model's live list; `ultra` rejected |
-| Error codes | `agy_missing`, `agy_unauthenticated` | `codex_missing`, `auth_required` |
-| `auth_method` | absent | on every success result |
-| `warnings` | known-cause and `deny_exec` warnings | never set |
-| API key | none | `CODEX_API_KEY` only |
-
 ## Errors
 
 | Code | When |
@@ -163,14 +144,14 @@ This is the list of contract and behaviour changes.
 
 ## Costs and privacy
 
-The `codex-acp` child inherits your `~/.codex` skills and `AGENTS.md`. They
-add tokens and steer each turn. In the spike, a one-word reply cost 34,927
-tokens on `gpt-5.6-sol`, and a one-line file task cost 192,941 tokens on
-`gpt-6-luna`. Each figure is one turn on one user's `~/.codex` with `codex-acp`
-2.2.2. Parallel calls use the same ChatGPT usage window as your own Codex work.
-Those instructions can also make Codex skip an edit that the sandbox allows. In
-the live smoke, two of four `code` turns wrote no file and cited a ticket rule
-in the user's `AGENTS.md`.
+The `codex-acp` child inherits your `~/.codex` skills and `AGENTS.md`. They add
+tokens and steer each turn. In one test, a one-word reply cost 34,927 tokens on
+`gpt-5.6-sol`, and a one-line file task cost 192,941 tokens on `gpt-6-luna`.
+Each figure is one turn on one user's `~/.codex` with `codex-acp` 2.2.2. Parallel
+calls draw on the same ChatGPT usage window as your own Codex work. Inherited
+instructions can also make Codex skip an edit that the sandbox allows: in the
+live smoke, two of four `code` turns wrote no file and cited a ticket rule in
+the user's `AGENTS.md`.
 
 The model can read any file you can read, and Codex can put key text into a
 reply. The server redacts the exact value of `CODEX_API_KEY` and of
@@ -194,18 +175,8 @@ through to the variable `CODEX_SUBAGENT_<NAME>`.
 
 ## Tested versions
 
-`codex-acp` 2.2.2 and `codex-cli` 0.174.0. The server enforces only ACP
-protocol version 1.
-
-## Port from `agy-subagent`
-
-The plugin is a standalone copy of `agy-subagent`, not a shared package. The
-agy baseline is commit `504ae4b`. To list agy changes that still need a manual
-port, run:
-
-```bash
-git -C ~/Gemini/agy-subagent log --oneline 504ae4b..HEAD -- src tests
-```
+`codex-acp` 2.2.2 and `codex-cli` 0.174.0. The server enforces only ACP protocol
+version 1.
 
 ## Development
 
@@ -218,7 +189,12 @@ claude plugin validate . --strict
 
 `npm test` needs no credentials and no network. It runs against
 `tests/fake-acp.mjs`, a fake ACP server built from the recordings in
-`tests/fixtures/`. `tests/record.mjs` recorded them. A re-recording brings
-back the plan names that the fixtures no longer hold; the privacy check in CI
-catches that. Commit `dist/server.cjs` after each source change: CI fails when
-the committed bundle differs from a fresh build.
+`tests/fixtures/`, which `tests/record.mjs` made. A re-recording brings back the
+plan names that the fixtures no longer hold; the privacy check in CI catches
+that. Commit `dist/server.cjs` after each source change, because CI fails when
+the committed bundle differs from a fresh build. The design is in
+[docs/designs/codex-subagent.md](docs/designs/codex-subagent.md).
+
+## License
+
+MIT
