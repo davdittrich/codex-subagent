@@ -847,8 +847,9 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
   `.claude-plugin/plugin.json` (the ported routing test reads its
   version).
 * **Changes**: rows 1-17 and 19. Rows 1-4 and the call site of row 4 change
-  together. The `test` script becomes `tsx --test "tests/*.test.ts"`, so a new
-  test file runs without a list edit.
+  together. The `test` script becomes `tsx --test tests/*.test.ts`. The glob
+  stays unquoted so the shell expands it, because Node 20 has no glob support
+  in `--test`. A new test file then runs without a list edit.
   `package-lock.json` needs no change (it already names `codex-subagent`
   0.1.0).
 * **`.claude-plugin/plugin.json`**: copy agy's and change exactly: `name`
