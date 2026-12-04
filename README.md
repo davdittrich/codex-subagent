@@ -49,6 +49,43 @@ local build. Claude Code namespaces plugin commands, so run
 `/codex-subagent:codex <task>`. To remove the plugin, run
 `claude plugin uninstall codex-subagent`.
 
+## Quick look
+
+One `codex_run` call with `task_type: "search"` and `digest: true`, from a real
+run on v0.1.0 (the `session_id`, token counts and URL are shortened):
+
+```json
+{
+  "session_id": "01a242fa-…",
+  "model": "gpt-6-luna",
+  "thought_level": "medium",
+  "auth_method": "chatgpt",
+  "response": "Amsterdam is currently about 7°C and overcast, with a light easterly wind around 10–12 km/h. [LiveWeather.cam](…)",
+  "tool_calls_count": 2,
+  "duration_ms": 9531,
+  "stop_reason": "end_turn"
+}
+```
+
+Pass the same `session_id` on the next call to continue the conversation.
+
+## How a call runs
+
+1. **Lazy start.** The first `codex_run` starts one `codex-acp` child and sends
+   `initialize`. Later calls and concurrent sessions share that child until
+   the MCP connection closes.
+2. **Warm follow-ups and crash recovery.** A `session_id` reuses the cached
+   session. If the child died, the server starts a new one, runs
+   `session/load`, drops the replayed history, and sets the mode, `model` and
+   `thought_level` again.
+3. **Cancellation.** When the caller aborts or `timeout_ms` runs out, the
+   server sends `session/cancel` and waits `CANCEL_GRACE_MS` (default 5 s). If
+   the child stalls while other turns still run, the server retires that child
+   so the other turns finish and the next call starts a fresh one.
+4. **Reply shaping.** Before each prompt the server appends the `digest`,
+   `skill` and `json_schema` instructions. With `json_schema`, the server
+   checks the reply and returns `schema_mismatch` on a failure.
+
 ## Tiers
 
 Pick a model by tier: `luna`, `terra`, `sol` or `astra`, lowest first. The
@@ -93,7 +130,9 @@ In `read-only` a write does not happen, and a refused command may leave no
 `execute` call in `tool_calls`. A read outside the workspace works, and so does
 web search. Whether Codex runs shell commands in this mode is not recorded
 (`docs/live-smoke.md`, item 3). `deny_exec` is accepted and has no effect;
-`read_only` is the only hard switch.
+`read_only` is the only hard switch. The Codex sandbox modes enforce their
+limits without asking; if a permission request still arrives, the server
+rejects it.
 
 ## `thought_level`
 
@@ -106,6 +145,117 @@ and `gpt-6-luna` offers `low` to `max`.
 
 The server rejects `ultra`. Codex uses it for automatic task delegation, and the
 cost and behaviour of that work are untested.
+
+## Timeouts
+
+`codex_run` sets no timeout of its own. Pass `timeout_ms` to cap a turn. A real
+review reads many files and can run for a minute or more, so a short cap cuts
+it off. On a timeout the error is `timeout`, with the usage so far and
+`partial_response`, the text Codex had already sent.
+
+## Sessions
+
+Omit `session_id` and Codex starts a fresh session with no earlier context.
+Pass the `session_id` from an earlier result and the call continues that
+session: history carries over and grows each turn. The server keeps sessions in
+memory until the MCP connection closes. To start clean, omit `session_id`. A
+second call on a session that is still running returns `session_busy`.
+
+## Output control
+
+- `digest` (boolean): asks for findings with `file:line` references and no
+  file echoes.
+- `skill` (string): the name of a skill that Codex has installed, as `skill` or
+  `plugin:skill`. The server appends an instruction to read that skill's
+  `SKILL.md` and follow it. Codex answers `SKILL_NOT_FOUND` when it lacks the
+  skill. Codex reads skills from `~/.codex/skills`.
+- `json_schema` (object): the server checks the reply against the schema and
+  returns the parsed value in `structured_output`. The reply must be bare JSON
+  or one fenced `json` block; prose around it fails. A failing reply returns
+  `schema_mismatch`, and the session stays usable for a follow-up. Codex cannot
+  enforce a schema, so the check runs after the reply arrives.
+- `verbose` (boolean): adds a `tool_calls` summary to the result.
+
+## Slash commands
+
+Claude Code shows plugin commands with the plugin prefix.
+
+| Command | Action |
+| --- | --- |
+| `/codex-subagent:codex [--digest] <task>` | Run `codex_run` with the default task type. No digest unless you pass `--digest`. |
+| `/codex-subagent:codex-search [--digest] <question>` | Run a `search` turn and keep every source URL. No digest unless you pass `--digest`. |
+| `/codex-subagent:codex-review [--no-digest] [/skill] <target>` | Run a `review` turn. Digest on unless you pass `--no-digest`. |
+| `/codex-subagent:codex-models` | List the live model ids. |
+
+The three task commands also accept `--model <tier|id>` and
+`--effort <level>`. The values go to `codex_run` as `model` and
+`thought_level`, so the flag is `--effort` and the tool parameter is
+`thought_level`. Without a flag, the routing defaults apply. The last flag of
+each kind wins.
+
+`/codex-subagent:codex-review` runs in `workspace-write` mode so the reviewer
+can run tests, and its prompt starts with "Do not create, edit or delete
+files." Name a skill before the target, for example
+`/codex-subagent:codex-review /code-review src/acp.ts`. Claude passes only the
+name; Codex reads the skill itself. Without a skill, the command asks for a
+critique with verified bugs and risks and `file:line` evidence. The
+`REVIEW_SKILL` setting supplies a default skill.
+
+### Examples
+
+#### Delegate a bounded task
+
+```text
+/codex-subagent:codex --digest --model terra List every place that spawns a child process, with file:line and the command it runs.
+```
+
+`--digest` asks for findings only: file and line, no echoed code. `--model
+terra` replaces the default `luna` for this one call. The task suits a
+delegate because Codex reads the whole tree and Claude's context sees only the
+short list.
+
+#### Look something up
+
+```text
+/codex-subagent:codex-search --effort high Which Node.js versions ship a stable fetch, and what changed about proxy support in v22?
+```
+
+The command runs a `search` turn in `read-only` mode and returns every source
+URL as Codex wrote it, adding none. The question spans two releases, so
+`--effort high` raises the level from the `search` default of `medium`. Use
+this command for live facts: the same question sent through
+`/codex-subagent:codex` (task type `code`) found no weather result in one test,
+while `codex-search` returned a figure and a source.
+
+#### Review with a skill, a model, and a focused question
+
+```text
+/codex-subagent:codex-review /code-review --model sol --effort high src/acp.ts and tests/e2e.test.ts: does a timeout leave the session usable for a follow-up?
+```
+
+The `/code-review` token names a skill that must exist in `~/.codex/skills`.
+`--model sol --effort high` buys a deeper pass for one hard question. The text
+after the files narrows the review to one behavior, so Codex checks the
+timeout path instead of skimming whole files. Digest stays on by default.
+
+#### Review without a skill, and keep the full reasoning
+
+```text
+/codex-subagent:codex-review --no-digest --model terra src/routing.ts: for each input validateRequest accepts, name one value that could crash it, and write a failing test for it.
+```
+
+No skill token means the built-in critique prompt applies, or the `REVIEW_SKILL`
+skill when you set it. `--no-digest` lets Codex return the test code and its
+reasoning in full, which a digest would cut.
+
+#### Find the model ids
+
+```text
+/codex-subagent:codex-models
+```
+
+The command prints the live ids. Use one as the `--model` value, or use a tier
+word. A wrong id returns `model_not_found` with the same list.
 
 ## Authentication
 
