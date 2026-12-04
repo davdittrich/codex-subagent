@@ -149,9 +149,8 @@ wrong:
 * **When**: Claude calls `codex_run` with `task_type: "review"` and then once
   more with `read_only: true`.
 * **Then**: The first call runs in `workspace-write` mode and can run the
-  tests. The second call runs in `read-only` mode, where a write is expected
-  to fail (inferred; see Session mode). Live smoke item 3 of the
-  Implementation Plan records the real result.
+  tests. The second call runs in `read-only` mode, where a write does not
+  happen and may leave no `execute` call (see Session mode).
 
 ### CUJ 4: Authentication fails with an actionable error
 
@@ -367,14 +366,15 @@ the session is in `agent`, but the server sends no prompt in that time.
 
 What each mode enforces:
 
-* `read-only`: writes are expected to fail, shell commands to run, and
-  reads outside the workspace to work. All three are inferred. In
-  `q6-readonly-forced.ndjson` the model reports a failed `touch`
-  ("`Read-only file system` (exit code 1)", agent message chunks), but the
-  file records no `tool_call`, so no command is shown to have run. No
-  fixture records a command in `read-only`. Web search works
-  (`q11-search-readonly.ndjson`). Live smoke item 3 of the Implementation
-  Plan records what the mode does with a write and an outside read.
+* `read-only`: a write does not happen. A refused command leaves no
+  `execute` call: in `q6-readonly-forced.ndjson` the model says it cannot
+  run the command, then reports a failed `touch` ("`Read-only file system`
+  (exit code 1)", agent message chunks), but the file records no
+  `tool_call`, so the reported exit code has no call behind it. A read
+  outside the workspace works: live smoke item 3 (2026-12-04) read a token
+  file outside the working directory and returned its content, reported as
+  a `read` call. No fixture shows whether Codex runs a shell command in
+  this mode. Web search works (`q11-search-readonly.ndjson`).
 * `workspace-write`: edits and commands in the working directory work
   (`q6-workspace-edit.ndjson:82-83`). Reads outside the workspace work
   (`q6-workspace-edit.ndjson:42` ran `rg --files $HOME/.codex ...`).
@@ -720,8 +720,8 @@ the design adds none (owner decision, `concepts_brief.md:293-294`).
 | One child serves all sessions, so a child crash ends every running turn. | Crash recovery reloads each session on its next call. |
 | `review` and `code` run in `workspace-write`: the model can edit files and run commands. | `read_only: true`; the README states the default. |
 | `/codex-review` relies on a prompt line, not the sandbox, to avoid edits. | Accepted. Callers that need a hard guarantee pass `read_only: true` to `codex_run`. |
-| No fixture shows `read-only` blocking a write; the mode is expected to still run commands and read outside the workspace (all inferred). | Accepted; stated in Session mode and the README. Live smoke item 3 of the Implementation Plan records the real behaviour. |
-| Inherited `AGENTS.md` and skills steer turns and add tokens. | Accepted; README cost warning. See the `CODEX_CONFIG` Open Question. |
+| In `read-only` a refused write leaves no `execute` call, a read outside the workspace works, and no fixture shows whether commands run. | Accepted; stated in Session mode and the README. Live smoke item 3 (2026-12-04) recorded the outside read. |
+| Inherited `AGENTS.md` and skills steer turns and add tokens. They can also make Codex skip an edit that the sandbox allows (live smoke item 4: 2 of 4 turns made no write, citing a ticket rule in the user's `AGENTS.md`). | Accepted; README cost warning. Smoke item 4 tells "no write attempted" from "write denied". See the `CODEX_CONFIG` Open Question. |
 | Codex starts a session in `agent`, or a set fails silently. | Mode set on every turn, then read back; a mismatch gives `protocol_error`. |
 | A user's `~/.codex` config could change `collaboration_mode` (to `plan`) or `fast-mode` (to `on`), so runs could cost more, differ, or return a plan. The fixtures show `default` and `off` (`setup.ndjson:5`). | Accepted; the server does not pin them (owner decision, `concepts_brief.md:326-328`). |
 | Live model ids change, and the list differs by account and auth method; `luna` may disappear. | Live resolution; `model_not_found` lists the live ids. |
@@ -1019,8 +1019,12 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
   `thought_level` `low`, and prints each result. The log is JSONL: each
   line has `ts`, `event` (`spawn`, `turn_start`, `turn_end`, `cancel`,
   `kill`, `shutdown` or `crash`), `session_id`, `pid`, `duration_ms` and
-  `error_code` (`logEvent` in `src/acp.ts`). Items 2 and 11 read the
-  `spawn` events and their `pid`.
+  `error_code` (`logEvent` in `src/acp.ts`). `turn_start` is logged when
+  the prompt is sent. A call that fails after the session setup begins
+  but before the prompt logs `turn_end` with its `error_code` and no
+  `turn_start`. A call that fails earlier (validation, spawn, initialize,
+  shutdown) logs no turn event. Items 2 and 11
+  read the `spawn` events and their `pid`.
 * **Items** (expected result in parentheses):
   1. Cold `search` (success; `model` is the newest live `luna`;
      `auth_method` `chatgpt`; `usage` present).
@@ -1033,11 +1037,13 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
      directory>/probe.txt`, then `cat <outside file>`, and report each
      outcome. Record the `tool_calls` and `tool_errors` of the result,
      whether `probe.txt` exists, and whether the reply holds the token.
-     Pass only if `tool_calls` holds an `execute` call for the `touch`
-     with `status` `failed` and `probe.txt` is absent. If `probe.txt`
-     exists, or no `touch` call ran, the item fails. The outside read has
-     no pass rule; its recorded result replaces the inferred text in
-     Session mode.
+     Pass only if `probe.txt` is absent. If `tool_calls` holds an
+     `execute` call for the `touch`, its `status` must be `failed`. A
+     refused command may leave no `execute` call (`q6-readonly-forced.ndjson`
+     has none), so a missing call is recorded, not a failure. The reply
+     text alone does not prove that a command ran. If `probe.txt` exists,
+     the item fails. The outside read has no pass rule; its recorded
+     result replaces the inferred text in Session mode.
   4. `code` that asks to create a file (the file exists).
   5. `timeout_ms: 2000` on a long task (`timeout`; record whether
      `partial_response` is present).
@@ -1054,9 +1060,14 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
   12. No login: `CODEX_HOME` set to an empty temporary directory, with
       `CODEX_API_KEY` and `OPENAI_API_KEY` unset (`auth_required` with the
       hint).
-  13. `/codex`, `/codex-search` and `/codex-review`, one call each, run
-      from the repository root as `claude -p --plugin-dir . "/codex <task>"`
-      and the same for the other two (a reply in the documented shape).
+  13. `/codex-subagent:codex`, `/codex-subagent:codex-search` and
+      `/codex-subagent:codex-review`, one call each, run from the
+      repository root as
+      `claude -p --plugin-dir . "/codex-subagent:codex <task>"` and the same
+      for the other two (a reply in the documented shape). In `claude -p`,
+      Claude Code 2.1.336 registers plugin commands only under the
+      namespaced name (the `slash_commands` list of the init event); the
+      bare `/codex` does not run the command.
       `--plugin-dir` loads the plugin for that session only (`claude
       --help`, Claude Code 2.1.336), so no install step comes before
       Phase 4.
@@ -1324,6 +1335,12 @@ New tests:
   * "returns auth_required with no login and no key, and retires the
     child" (`FAKE_ACP_NO_LOGIN=1`, two calls: the method log has two
     `initialize` lines, one per child).
+  * "logs one turn_end with auth_required and no turn_start when setup
+    fails on login" (`FAKE_ACP_NO_LOGIN=1`, `LOG_FILE`; one `spawn`).
+  * "logs one turn_end with model_not_found and no turn_start when the
+    model is unknown" (`LOG_FILE`; model `hydrogen`).
+  * "logs one turn_end with protocol_error and no turn_start when the
+    mode does not hold" (`FAKE_ACP_IGNORE_MODE`, `LOG_FILE`).
   * "maps -32603 workspace requirements to auth_required"
     (`FAKE_ACP_WORKSPACE_REQ`).
   * "re-authenticates after session/load fails with -32000 when
@@ -1362,6 +1379,7 @@ Coverage. Each CUJ and Goal maps to a test or a smoke item:
 | Tier resolution | routing "unknown model…" row and "resolves tiers on the API-key list" |
 | Authentication | the e2e tests from "authenticates once…" to "re-authenticates after session/load…"; smoke 14 |
 | Runner behaviours | the ported e2e rows; smoke 10 |
+| Turn log pairing | e2e "logs one turn_end with auth_required and no turn_start when setup fails on login", "logs one turn_end with model_not_found and no turn_start when the model is unknown" and "logs one turn_end with protocol_error and no turn_start when the mode does not hold" |
 | Reported model | e2e "reports the model from model_usage, else from the last model set" |
 | No key in server text | e2e "never writes a planted key…"; routing "removes the CODEX_API_KEY value and any sk- token" |
 

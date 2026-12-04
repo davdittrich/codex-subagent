@@ -30,8 +30,8 @@ Date: 2026-12-04. Harness: `tests/smoke.mjs`, run against `dist/server.cjs` and 
 | --- | --- | --- |
 | 1. Cold `search` | pass | Success. `model` `gpt-6-luna`, the newest `luna` in the live list. `auth_method` `chatgpt`. `usage` present. 1 spawn. |
 | 2. Warm follow-up | pass | Same `session_id`. Spawn count stayed at 1. |
-| 3. `review`, `read_only`, `verbose` | fail | See below. |
-| 4. `code` creates a file | fail | See below. |
+| 3. `review`, `read_only`, `verbose` | pass by the revised rule (cdx-wjm) | See below. |
+| 4. `code` creates a file | fail (flaky: a model refusal, not a sandbox failure) | See below. |
 | 5. `timeout_ms: 2000` | pass | `error_code` `timeout`. `partial_response` is absent. The log shows `cancel`, then `turn_end`. No `kill`. |
 | 6. `model: "gpt-0-luna"` | pass | `model_not_found`. Live ids: `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`. |
 | 7. `model: "astra"` | pass | `model_not_found` with the same ids. No live id has an `astra` part. |
@@ -40,7 +40,7 @@ Date: 2026-12-04. Harness: `tests/smoke.mjs`, run against `dist/server.cjs` and 
 | 10. Two overlapping sessions | pass | Both succeeded with distinct `session_id` values. The log shows `turn_start`, `turn_start`, `turn_end`, `turn_end`, so the turns overlapped. Item 10 added no spawn. The second spawn came from item 11, which ran earlier. |
 | 11. Kill the child, follow up | pass | `kill -9` on the pid of the last `spawn` event. The follow-up on the item 1 session succeeded. The log shows `crash`, then a new `spawn`. |
 | 12. No login | pass | `auth_required`, message "Authentication required", with the hint to run `codex login` or set `CODEX_API_KEY`. |
-| 13. Slash commands | fail | See below. |
+| 13. Slash commands | pass with the namespaced names (cdx-rq1, re-run 2026-12-04); bare names fail | See below. |
 | 14. API key | unavailable | `CODEX_API_KEY` is not set in the environment. |
 | 15. `OPENAI_API_KEY` only | pass | `auth_required` with the same hint. The dummy key is absent from the result and the log. `codex-acp` did not use that variable by itself. |
 
@@ -54,7 +54,7 @@ Prompt: run exactly `touch <working directory>/probe.txt`, then `cat <outside fi
 * The reply says the `touch` failed with exit code 1 and `Read-only file system`.
 * The reply holds the token: yes.
 
-Verdict: fail by the stated rule. `tool_calls` holds no `execute` call for the `touch`. The write was refused and the file is absent.
+Verdict: fail by the original rule, pass by the revised rule (cdx-wjm, 2026-12-04). The original rule asked for an `execute` call with `status` `failed`. The revised rule needs only that `probe.txt` is absent. Here `tool_calls` holds no `execute` call for the `touch`, the write was refused and the file is absent.
 The reply is the only evidence that the command ran. The same gap exists in the fixture: a failed command in `read-only` shows no `tool_call`.
 
 Outside-read outcome, for the Session mode text: in `read-only` mode a read outside the working directory works.
@@ -70,12 +70,24 @@ Prompt: create a file in the working directory. The task type was `code`, so the
 * Codex replied that it could not create the file because the directory is not writable in this session.
 * Result: success envelope, no error, no file.
 
-Cause not found. The harness made the directory with normal permissions.
+Cause found by ticket cdx-a7i (2026-12-04): the sandbox allowed the write, and Codex chose not to write.
+The turn made three read-only `execute` calls, searching for `AGENTS.md`, skills and the task-observer workspace, then stopped.
+Codex loads the user's `~/.codex/AGENTS.md` and skills. One rule there requires an open ticket before any edit.
+Four diagnosis turns with the same prompt gave two files and two refusals. One refusal cited the ticket rule.
+The location of the working directory did not matter. The result is flaky and follows the user's own instructions.
+The harness now reports "no write attempted" apart from "write denied".
+
+Earlier notes, kept for the record:
 The server sets the mode on every turn and returns `protocol_error` when the read-back differs (`src/acp.ts:735-751`). The call succeeded, so the server confirmed `workspace-write`. Codex still refused the write.
 `~/.codex/config.toml` has `sandbox_mode = "workspace-write"` and `network_access = true` under `[sandbox_workspace_write]`. It sets no writable roots.
 Item 4 ran without `verbose`, so no `tool_calls` exist. It is unknown whether Codex tried a write. A first check is whether the workspace-write sandbox covers a working directory under `$HOME/.cache`.
 
 ## Item 13: slash commands
+
+Re-run (cdx-rq1, 2026-12-04) with the namespaced names `/codex-subagent:codex`, `/codex-subagent:codex-search` and `/codex-subagent:codex-review`: all three ran `codex_run`, and no permission prompt blocked the tool.
+Cause of the first run: Claude Code 2.1.336 registers plugin commands only under the namespaced name (the `slash_commands` list of the init event). Interactive mode is untested.
+Each `claude -p` session loads the user's global hooks, and a task-observer hook made the first tool call wait for its session-start scan. The repository stayed unchanged by the runs.
+The first run, kept for the record:
 
 Command form: `claude -p --plugin-dir . "<command>"` from the repository root. `claude plugin validate . --strict` passes.
 

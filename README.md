@@ -2,7 +2,8 @@
 
 `codex-subagent` is a Claude Code plugin that runs OpenAI Codex models as
 multi-turn subagents. It exposes one MCP tool, `codex_run`, and four slash
-commands: `/codex`, `/codex-search`, `/codex-review` and `/codex-models`.
+commands: `/codex-subagent:codex`, `/codex-subagent:codex-search`,
+`/codex-subagent:codex-review` and `/codex-subagent:codex-models`.
 
 Claude Code's own subagents run Anthropic models only. This plugin gives
 Claude Code the contract of its sibling `agy-subagent` for Codex: `task_type`
@@ -29,6 +30,9 @@ plugin needs no local build. Load it from a clone:
 ```bash
 claude --plugin-dir /path/to/codex-subagent
 ```
+
+Run a command in its namespaced form, for example
+`/codex-subagent:codex <task>`.
 
 After a marketplace install, rollback is
 `claude plugin uninstall codex-subagent`. The repository has no published
@@ -86,9 +90,10 @@ The server sets the mode on every turn and reads it back. If it does not hold,
 the call returns `protocol_error` and sends no prompt. The server never selects
 `agent` or `agent-full-access`.
 
-The enforcement of `read-only` is inferred, not recorded. Web search works in
-that mode. The live smoke test in the design records what the mode does with a
-write and with a read outside the workspace.
+In `read-only` a write does not happen, and a refused command may leave no
+`execute` call in `tool_calls`. A read outside the workspace works, and so does
+web search. No record shows whether Codex runs shell commands in this mode
+(`docs/live-smoke.md`, item 3).
 
 ## `thought_level`
 
@@ -163,6 +168,9 @@ add tokens and steer each turn. In the spike, a one-word reply cost 34,927
 tokens on `gpt-5.6-sol`, and a one-line file task cost 192,941 tokens on
 `gpt-6-luna`. Each figure is one turn on one user's `~/.codex` with `codex-acp`
 2.2.2. Parallel calls use the same ChatGPT usage window as your own Codex work.
+Those instructions can also make Codex skip an edit that the sandbox allows. In
+the live smoke, two of four `code` turns wrote no file and cited a ticket rule
+in the user's `AGENTS.md`.
 
 The model can read any file you can read, and Codex can put key text into a
 reply. The server redacts the exact value of `CODEX_API_KEY` and of

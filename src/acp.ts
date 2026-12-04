@@ -930,6 +930,15 @@ export class AcpRunner {
     let currentPhase: "session_setup" | "session_load" | "prompt" = "session_setup";
     let activePromptPromise: Promise<unknown> | null = null;
 
+    // A call that fails after the session setup begins but before the prompt logs turn_end and no turn_start.
+    const logTurnEnd = (sessionId: string | null, errorCode: ErrorCode | "cancelled") =>
+      this.logEvent("turn_end", {
+        session_id: sessionId,
+        pid: conn?.pid ?? null,
+        duration_ms: Date.now() - startTime,
+        error_code: errorCode,
+      });
+
     const cleanupClaimedSession = () => {
       if (claimedSessionId && !keepSessionLockedUntilOrphanSettles) {
         this.activeSessions.delete(claimedSessionId);
@@ -1086,6 +1095,7 @@ export class AcpRunner {
           unknown
         >;
         if (typeof newObj.sessionId !== "string" || newObj.sessionId.length === 0) {
+          logTurnEnd(null, "protocol_error");
           return this.makeError(
             "protocol_error",
             "session/new did not return a valid sessionId.",
@@ -1181,6 +1191,7 @@ export class AcpRunner {
               liveModels: conn.liveModels,
             });
       if (!modelRes.ok) {
+        logTurnEnd(errSid, modelRes.error_code);
         return this.makeError(modelRes.error_code, modelRes.message, errSid, null, startTime);
       }
       const targetModel = modelRes.model;
@@ -1201,6 +1212,7 @@ export class AcpRunner {
         cached,
       );
       if (!cfgRes.ok) {
+        logTurnEnd(errSid, cfgRes.error_code);
         return this.makeError(cfgRes.error_code, cfgRes.message, errSid, null, startTime);
       }
       const targetThoughtLevel = cfgRes.thoughtLevel;
@@ -1382,13 +1394,7 @@ export class AcpRunner {
           }
         }
 
-        const duration = Date.now() - startTime;
-        this.logEvent("turn_end", {
-          session_id: claimedSessionId ?? null,
-          pid: conn?.pid ?? null,
-          duration_ms: duration,
-          error_code: cancelCode,
-        });
+        logTurnEnd(claimedSessionId ?? null, cancelCode);
 
         const failed = this.makeError(
           timedOut && !replyOverflowed ? "timeout" : "protocol_error",
@@ -1431,12 +1437,7 @@ export class AcpRunner {
       }
 
       const finalSid = classified.evictSession ? null : sid;
-      this.logEvent("turn_end", {
-        session_id: finalSid,
-        pid: conn?.pid ?? null,
-        duration_ms: Date.now() - startTime,
-        error_code: classified.error_code,
-      });
+      logTurnEnd(finalSid, classified.error_code);
 
       return this.makeError(
         classified.error_code,

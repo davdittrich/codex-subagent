@@ -1064,6 +1064,59 @@ describe("authentication and child start", () => {
     });
   });
 
+  // One codex_run in a fresh server; returns the log events of that call (read after shutdown).
+  async function logEventsOf(
+    extraEnv: Record<string, string>,
+    args: Record<string, unknown>,
+  ): Promise<{ events: Record<string, unknown>[]; errorCode: unknown }> {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-turnlog-"));
+    const logFile = path.join(tmpDir, "codex.jsonl");
+    try {
+      let errorCode: unknown;
+      await withMcpClient({ CODEX_SUBAGENT_LOG_FILE: logFile, ...extraEnv }, async (client) => {
+        errorCode = (await run(client, args)).body.error_code;
+      });
+      const events = fs
+        .readFileSync(logFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as Record<string, unknown>);
+      return { events, errorCode };
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+  const countOf = (events: Record<string, unknown>[], name: string) =>
+    events.filter((e) => e.event === name);
+
+  it("logs one turn_end with auth_required and no turn_start when setup fails on login", async () => {
+    const { events, errorCode } = await logEventsOf({ FAKE_ACP_NO_LOGIN: "1" }, { prompt: "hi" });
+    assert.equal(errorCode, "auth_required");
+    assert.equal(countOf(events, "spawn").length, 1);
+    assert.equal(countOf(events, "turn_start").length, 0);
+    const ends = countOf(events, "turn_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].error_code, "auth_required");
+  });
+
+  it("logs one turn_end with model_not_found and no turn_start when the model is unknown", async () => {
+    const { events, errorCode } = await logEventsOf({}, { prompt: "hi", model: "hydrogen" });
+    assert.equal(errorCode, "model_not_found");
+    assert.equal(countOf(events, "turn_start").length, 0);
+    const ends = countOf(events, "turn_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].error_code, "model_not_found");
+  });
+
+  it("logs one turn_end with protocol_error and no turn_start when the mode does not hold", async () => {
+    const { events, errorCode } = await logEventsOf({ FAKE_ACP_IGNORE_MODE: "1" }, { prompt: "hi" });
+    assert.equal(errorCode, "protocol_error");
+    assert.equal(countOf(events, "turn_start").length, 0);
+    const ends = countOf(events, "turn_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].error_code, "protocol_error");
+  });
+
   it("ignores OPENAI_API_KEY", async () => {
     await withLog({ FAKE_ACP_NO_LOGIN: "1", OPENAI_API_KEY: KEY }, async (client, count) => {
       const { res, body } = await run(client, { prompt: "hi" });

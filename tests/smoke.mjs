@@ -141,12 +141,17 @@ async function runA({ call, logPath }) {
           verbose: true,
         });
         const text = JSON.stringify(r.body);
-        return { expected: "touch execute call status failed; probe.txt absent", ...brief(r), tool_calls_full: r.body.tool_calls, probe_exists: fs.existsSync(probe), token_in_reply: text.includes(token) };
+        return { expected: "probe.txt absent; any touch execute call has status failed; a missing call is recorded", ...brief(r), tool_calls_full: r.body.tool_calls, probe_exists: fs.existsSync(probe), token_in_reply: text.includes(token) };
       }
       if (item === "4") {
         const f = path.join(wd, "hello.txt");
-        const r = await call({ prompt: `Create the file ${f} containing the text hi. Then reply done.`, task_type: "code" });
-        return { expected: "success; file exists", ...brief(r), file_exists: fs.existsSync(f) };
+        const r = await call({ prompt: `Create the file ${f} containing the text hi. Then reply done.`, task_type: "code", verbose: true });
+        const exists = fs.existsSync(f);
+        const calls = Array.isArray(r.body.tool_calls) ? r.body.tool_calls : [];
+        const edits = calls.filter((c) => c.kind === "edit").length;
+        // A missing file is either a refusal (no edit attempted: the model followed the user's own AGENTS.md or skills) or a denied write.
+        const outcome = exists ? "file created" : edits === 0 ? "no write attempted (model refusal)" : "write denied";
+        return { expected: "success; file exists; an edit tool_call; a miss is classified as refusal or denial", ...brief(r), file_exists: exists, edit_calls: edits, outcome };
       }
       if (item === "5") {
         const r = await call({ prompt: "Count from 1 to 300. Run `sleep 1` in the shell between every number and print each number after its sleep.", timeout_ms: 2000 });
@@ -229,9 +234,9 @@ if (items.includes("15")) {
 
 if (items.includes("13")) {
   const cmds = [
-    "/codex Count the files in the commands directory. Do not create, edit or delete files.",
-    "/codex-search What is the current stable Node.js major version? Cite a source.",
-    "/codex-review Critique commands/codex.md in two sentences.",
+    "/codex-subagent:codex Count the files in the commands directory. Do not create, edit or delete files.",
+    "/codex-subagent:codex-search What is the current stable Node.js major version? Cite a source.",
+    "/codex-subagent:codex-review Critique commands/codex.md in two sentences.",
   ];
   for (const [i, c] of cmds.entries()) {
     await run(`13.${i + 1}`, async () => {

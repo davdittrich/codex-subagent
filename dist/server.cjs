@@ -37730,6 +37730,12 @@ var AcpRunner = class {
     let promptInFlight = false;
     let currentPhase = "session_setup";
     let activePromptPromise = null;
+    const logTurnEnd = (sessionId, errorCode) => this.logEvent("turn_end", {
+      session_id: sessionId,
+      pid: conn?.pid ?? null,
+      duration_ms: Date.now() - startTime,
+      error_code: errorCode
+    });
     const cleanupClaimedSession = () => {
       if (claimedSessionId && !keepSessionLockedUntilOrphanSettles) {
         this.activeSessions.delete(claimedSessionId);
@@ -37861,6 +37867,7 @@ var AcpRunner = class {
         );
         const newObj = newRes && typeof newRes === "object" ? newRes : {};
         if (typeof newObj.sessionId !== "string" || newObj.sessionId.length === 0) {
+          logTurnEnd(null, "protocol_error");
           return this.makeError(
             "protocol_error",
             "session/new did not return a valid sessionId.",
@@ -37941,6 +37948,7 @@ var AcpRunner = class {
         liveModels: conn.liveModels
       });
       if (!modelRes.ok) {
+        logTurnEnd(errSid, modelRes.error_code);
         return this.makeError(modelRes.error_code, modelRes.message, errSid, null, startTime);
       }
       const targetModel = modelRes.model;
@@ -37960,6 +37968,7 @@ var AcpRunner = class {
         cached2
       );
       if (!cfgRes.ok) {
+        logTurnEnd(errSid, cfgRes.error_code);
         return this.makeError(cfgRes.error_code, cfgRes.message, errSid, null, startTime);
       }
       const targetThoughtLevel = cfgRes.thoughtLevel;
@@ -38112,13 +38121,7 @@ var AcpRunner = class {
             this.retireConn(conn);
           }
         }
-        const duration3 = Date.now() - startTime;
-        this.logEvent("turn_end", {
-          session_id: claimedSessionId ?? null,
-          pid: conn?.pid ?? null,
-          duration_ms: duration3,
-          error_code: cancelCode
-        });
+        logTurnEnd(claimedSessionId ?? null, cancelCode);
         const failed = this.makeError(
           timedOut && !replyOverflowed ? "timeout" : "protocol_error",
           replyOverflowed ? "ACP response exceeded 4 MiB limit." : timedOut ? `codex_run timed out after ${req.timeoutMs} ms.` : "codex_run was cancelled by the client.",
@@ -38149,12 +38152,7 @@ var AcpRunner = class {
         this.retireOrKill(conn, 0);
       }
       const finalSid = classified.evictSession ? null : sid;
-      this.logEvent("turn_end", {
-        session_id: finalSid,
-        pid: conn?.pid ?? null,
-        duration_ms: Date.now() - startTime,
-        error_code: classified.error_code
-      });
+      logTurnEnd(finalSid, classified.error_code);
       return this.makeError(
         classified.error_code,
         classified.message,
