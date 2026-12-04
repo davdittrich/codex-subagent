@@ -36671,7 +36671,7 @@ var package_default = {
     typecheck: "tsc --noEmit",
     build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs",
     pretest: "npm run build",
-    test: "tsx --test tests/routing.test.ts tests/e2e.test.ts tests/child-env.test.ts tests/tool-errors.test.ts",
+    test: 'tsx --test "tests/*.test.ts"',
     ci: "npm run typecheck && npm test"
   },
   dependencies: {
@@ -36724,9 +36724,9 @@ function finalMessageText(chunks) {
   let currentId;
   let group = "";
   for (const c of chunks) {
-    if (c.messageId !== void 0 && c.messageId !== currentId) {
+    if (c.messageId !== void 0) {
+      if (currentId !== void 0 && c.messageId !== currentId) group = "";
       currentId = c.messageId;
-      group = "";
     }
     group += c.text;
   }
@@ -36749,7 +36749,6 @@ function checkJsonReply(text, validate2) {
     message: `${check2 ? check2.errorMessage : "reply is not JSON"}; reply starts: ${text.slice(0, 200)}`
   };
 }
-var VALID_TASK_TYPES = /* @__PURE__ */ new Set(["search", "review", "code"]);
 var MAX_TIMEOUT_MS = 2147483647;
 var TIERS = ["luna", "terra", "sol", "astra"];
 var DEFAULT_TIER = "luna";
@@ -36758,6 +36757,7 @@ var DEFAULT_THOUGHT = {
   review: "high",
   code: "medium"
 };
+var VALID_TASK_TYPES = new Set(Object.keys(DEFAULT_THOUGHT));
 var RE_UNAUTHENTICATED = /\bAuthentication required\b/i;
 var RE_WORKSPACE_REQUIREMENTS = /failed to load workspace requirements/i;
 var RE_QUOTA_EXHAUSTED = /\bHTTP\s*429\b|\bquota exceeded\b/i;
@@ -36881,9 +36881,8 @@ function validateRequest(raw) {
     }
   };
 }
-var isDefaultCmd = (raw) => raw === void 0 || raw.trim().length === 0;
 function parseAcpCmd(raw) {
-  if (isDefaultCmd(raw)) {
+  if (raw === void 0 || raw.trim().length === 0) {
     return { ok: true, cmd: ["codex-acp"] };
   }
   let parsed;
@@ -37076,6 +37075,7 @@ var MAX_REPLY_BYTES = 4 * 1024 * 1024;
 var MAX_STDERR_BYTES = 8 * 1024;
 var MAX_TOOL_CALLS = 1e3;
 var CLOSING_WAIT_MS = 3e3;
+var SHUTTING_DOWN = "Server is shutting down.";
 var RpcError = class extends Error {
   code;
   data;
@@ -37452,14 +37452,15 @@ var ChildConn = class {
 function parseConfigInfo(res) {
   const obj = res && typeof res === "object" ? res : {};
   const configOptions = Array.isArray(obj.configOptions) ? obj.configOptions : [];
+  const optionValues = (option) => Array.isArray(option?.options) ? option.options.map((o) => o?.value).filter((v) => typeof v === "string") : null;
+  const currentValue = (option) => typeof option?.currentValue === "string" ? option.currentValue : null;
   const modelOption = configOptions.find((c) => c?.id === "model");
-  const liveModels = Array.isArray(modelOption?.options) ? modelOption.options.map((o) => o?.value).filter((v) => typeof v === "string") : [];
-  const currentModel = typeof modelOption?.currentValue === "string" ? modelOption.currentValue : null;
+  const liveModels = optionValues(modelOption) ?? [];
+  const currentModel = currentValue(modelOption);
   const thoughtOption = configOptions.find((c) => c?.id === "reasoning_effort");
-  const supportedThoughtLevels = Array.isArray(thoughtOption?.options) ? thoughtOption.options.map((o) => o?.value).filter((v) => typeof v === "string") : null;
-  const currentThoughtLevel = typeof thoughtOption?.currentValue === "string" ? thoughtOption.currentValue : null;
-  const modeOption = configOptions.find((c) => c?.id === "mode");
-  const currentMode = typeof modeOption?.currentValue === "string" ? modeOption.currentValue : null;
+  const supportedThoughtLevels = optionValues(thoughtOption);
+  const currentThoughtLevel = currentValue(thoughtOption);
+  const currentMode = currentValue(configOptions.find((c) => c?.id === "mode"));
   return {
     liveModels,
     currentModel,
@@ -37497,7 +37498,7 @@ var AcpRunner = class {
       ok: false,
       error: {
         error_code,
-        message,
+        message: redactSecrets(message),
         hint: ERROR_HINTS[error_code],
         session_id,
         usage,
@@ -37646,7 +37647,7 @@ var AcpRunner = class {
     if (this.shuttingDown) {
       return this.makeError(
         "protocol_error",
-        "Server is shutting down.",
+        SHUTTING_DOWN,
         null,
         null,
         startTime
@@ -37767,7 +37768,7 @@ var AcpRunner = class {
       if (this.shuttingDown) {
         return this.makeError(
           "protocol_error",
-          "Server is shutting down.",
+          SHUTTING_DOWN,
           this.getSessionIdForError(req.sessionId),
           null,
           startTime
@@ -37828,7 +37829,7 @@ var AcpRunner = class {
         }
         return this.makeError(
           "protocol_error",
-          "Server is shutting down.",
+          SHUTTING_DOWN,
           this.getSessionIdForError(req.sessionId),
           null,
           startTime

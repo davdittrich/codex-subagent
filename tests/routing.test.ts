@@ -175,6 +175,8 @@ describe("finalMessageText", () => {
     // no ids: one group; an id-less chunk joins the current group
     assert.equal(finalMessageText([{ text: "x" }, { text: "y" }]), "xy");
     assert.equal(finalMessageText([{ messageId: "a", text: "x" }, { text: "y" }]), "xy");
+    // id-less chunks before the first id belong to that first message
+    assert.equal(finalMessageText([{ text: "{" }, { messageId: "a", text: "}" }]), "{}");
     assert.equal(finalMessageText([]), "");
   });
 });

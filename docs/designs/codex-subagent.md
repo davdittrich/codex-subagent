@@ -233,10 +233,10 @@ flowchart LR
 5. **Resolve the model.** The server resolves the requested tier or id
    against the child's latest live list, `conn.liveModels` (see Model and
    tier resolution). The `model` config option in the result of
-   `session/new`, `session/load` and each `session/set_config_option` sets
-   that list (`src/acp.ts:750,1056,1100`). So a warm turn that sets a new
-   `model` resolves it against the list of the last such result
-   (`src/acp.ts:1110-1116`).
+   `session/new`, `session/load` and the `session/set_config_option` call
+   that sets `model` sets that list. The `mode` and `reasoning_effort` set
+   results do not. So a warm turn that sets a new `model` resolves it against
+   the list of the last such result.
 6. **Apply settings.** `applySessionConfig` sets `mode` on every turn, then
    `model` and `reasoning_effort` when they change or after a load, with
    `session/set_config_option`. After the `mode` set it reads
@@ -849,8 +849,8 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
   `.claude-plugin/plugin.json` (the ported routing test reads its
   version).
 * **Changes**: rows 1-17 and 19. Rows 1-4 and the call site of row 4 change
-  together. The `test` script becomes
-  `tsx --test tests/routing.test.ts tests/e2e.test.ts tests/child-env.test.ts tests/tool-errors.test.ts`.
+  together. The `test` script becomes `tsx --test "tests/*.test.ts"`, so a new
+  test file runs without a list edit.
   `package-lock.json` needs no change (it already names `codex-subagent`
   0.1.0).
 * **`.claude-plugin/plugin.json`**: copy agy's and change exactly: `name`

@@ -134,9 +134,10 @@ export function finalMessageText(chunks: { messageId?: string; text: string }[])
   let currentId: string | undefined;
   let group = "";
   for (const c of chunks) {
-    if (c.messageId !== undefined && c.messageId !== currentId) {
+    if (c.messageId !== undefined) {
+      // Id-less chunks before the first id belong to that first message.
+      if (currentId !== undefined && c.messageId !== currentId) group = "";
       currentId = c.messageId;
-      group = "";
     }
     group += c.text;
   }
@@ -165,7 +166,6 @@ export function checkJsonReply(
   };
 }
 
-const VALID_TASK_TYPES = new Set<string>(["search", "review", "code"]);
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const TIERS: readonly string[] = ["luna", "terra", "sol", "astra"];
@@ -176,6 +176,7 @@ const DEFAULT_THOUGHT: Record<TaskType, ThoughtLevel> = {
   review: "high",
   code: "medium",
 };
+const VALID_TASK_TYPES = new Set<string>(Object.keys(DEFAULT_THOUGHT));
 
 const RE_UNAUTHENTICATED = /\bAuthentication required\b/i;
 const RE_WORKSPACE_REQUIREMENTS = /failed to load workspace requirements/i;
@@ -335,18 +336,15 @@ export function validateRequest(
   };
 }
 
-const isDefaultCmd = (raw: string | undefined): boolean =>
-  raw === undefined || raw.trim().length === 0;
-
 export function parseAcpCmd(
   raw: string | undefined,
 ): { ok: true; cmd: string[] } | { ok: false; message: string } {
-  if (isDefaultCmd(raw)) {
+  if (raw === undefined || raw.trim().length === 0) {
     return { ok: true, cmd: ["codex-acp"] };
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw!);
+    parsed = JSON.parse(raw);
   } catch {
     return {
       ok: false,
@@ -461,8 +459,10 @@ export function resolveModel(opts: {
     : notFound(`Model "${requested}" was not found in live models.`);
 }
 
+export type ThoughtMode = "turn1" | "cached_followup" | "cold_load";
+
 export function resolveThoughtLevel(opts: {
-  mode: "turn1" | "cached_followup" | "cold_load";
+  mode: ThoughtMode;
   requestedThoughtLevel?: ThoughtLevel;
   taskType: TaskType | null;
   sessionThoughtLevel: string | null;

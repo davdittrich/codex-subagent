@@ -456,7 +456,9 @@ rl.on("line", async (line) => {
     ? ['```json\n{"c":', '"red"}\n```']
     : has("[JSON_BAD]")
       ? ['{"c": 1}']
-      : null;
+      : has("[JSON_LEAK]")
+        ? [`not json ${process.env.CODEX_API_KEY ?? ""} sk-PLANTEDKEY0000`]
+        : null;
   if (jsonChunks) {
     for (const text of jsonChunks) chunk(text);
     finish();

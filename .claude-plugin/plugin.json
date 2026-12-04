@@ -34,25 +34,25 @@
     "review_skill": {
       "type": "string",
       "title": "Default review skill",
-      "description": "Codex skill used on review turns that pass no skill. Empty: use CODEX_SUBAGENT_REVIEW_SKILL, else none.",
+      "description": "Codex skill used on review turns that pass no skill. Empty or inherit: use CODEX_SUBAGENT_REVIEW_SKILL, else none.",
       "default": ""
     },
     "cancel_grace_ms": {
       "type": "string",
       "title": "Cancel grace (ms)",
-      "description": "Milliseconds to wait for a cancelled turn before the child is retired. Empty: use CODEX_SUBAGENT_CANCEL_GRACE_MS, else 5000.",
+      "description": "Milliseconds to wait for a cancelled turn before the child is retired. Empty or inherit: use CODEX_SUBAGENT_CANCEL_GRACE_MS, else 5000.",
       "default": ""
     },
     "log_file": {
       "type": "string",
       "title": "Lifecycle log file",
-      "description": "Path of a JSONL event log. Empty: use CODEX_SUBAGENT_LOG_FILE, else no log.",
+      "description": "Path of a JSONL event log. Empty or inherit: use CODEX_SUBAGENT_LOG_FILE, else no log.",
       "default": ""
     },
     "acp_cmd": {
       "type": "string",
       "title": "ACP command override",
-      "description": "JSON array: the command that starts codex-acp. Empty: use CODEX_SUBAGENT_ACP_CMD, else [\"codex-acp\"].",
+      "description": "JSON array: the command that starts codex-acp. Empty or inherit: use CODEX_SUBAGENT_ACP_CMD, else [\"codex-acp\"].",
       "default": ""
     }
   }

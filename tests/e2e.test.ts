@@ -3,50 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, "..");
-const serverCjsPath = path.join(repoRoot, "dist", "server.cjs");
-const fakeAcpPath = path.join(repoRoot, "tests", "fake-acp.mjs");
-
-// The developer's environment is copied, but the credentials are dropped unless the test
-// passes them, so the no-credential tests do not depend on the machine.
-async function withMcpClient<T>(
-  extraEnv: Record<string, string>,
-  fn: (client: Client) => Promise<T>,
-): Promise<T> {
-  const client = new Client({ name: "e2e-test-client", version: "0.1.0" });
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined) env[k] = v;
-  }
-  delete env.CODEX_API_KEY;
-  delete env.OPENAI_API_KEY;
-  env.CODEX_SUBAGENT_ACP_CMD = JSON.stringify([process.execPath, fakeAcpPath]);
-  Object.assign(env, extraEnv);
-
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [serverCjsPath],
-    env,
-    stderr: "pipe",
-  });
-  await client.connect(transport);
-  try {
-    return await fn(client);
-  } finally {
-    await client.close();
-  }
-}
-
-function parseToolJson(res: Awaited<ReturnType<Client["callTool"]>>): Record<string, unknown> {
-  const content = res.content as Array<{ type: string; text: string }>;
-  assert.ok(Array.isArray(content) && content.length > 0);
-  return JSON.parse(content[0]!.text) as Record<string, unknown>;
-}
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { fakeAcpPath, parseToolJson, withMcpClient } from "./mcp-helper.js";
 
 // The fake echoes the session's mode in the reply: " mode=<value> prompt=...".
 const modeOf = (body: Record<string, unknown>): string | undefined =>
@@ -1006,20 +964,26 @@ describe("authentication and child start", () => {
   const HINT =
     "Run `codex login`, or set CODEX_API_KEY. OPENAI_API_KEY alone is not used.";
 
-  // Runs fn with a FAKE_ACP_METHOD_LOG; count(m) reads how often the fake received method m.
+  // Runs fn with a FAKE_ACP_METHOD_LOG; count(m) reads how often the fake received method m,
+  // methods() lists every received method in order.
   async function withLog(
     extraEnv: Record<string, string>,
-    fn: (client: Client, count: (method: string) => number) => Promise<void>,
+    fn: (
+      client: Client,
+      count: (method: string) => number,
+      methods: () => string[],
+    ) => Promise<void>,
   ): Promise<void> {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-auth-"));
     const methodLog = path.join(tmpDir, "methods.log");
-    const count = (method: string): number =>
+    const methods = (): string[] =>
       (fs.existsSync(methodLog) ? fs.readFileSync(methodLog, "utf8") : "")
         .split("\n")
-        .filter((l) => l === method).length;
+        .filter(Boolean);
+    const count = (method: string): number => methods().filter((l) => l === method).length;
     try {
       await withMcpClient({ FAKE_ACP_METHOD_LOG: methodLog, ...extraEnv }, (client) =>
-        fn(client, count),
+        fn(client, count, methods),
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1222,7 +1186,7 @@ describe("authentication and child start", () => {
           CODEX_API_KEY: KEY,
           FAKE_ACP_STATE_FILE: path.join(tmpDir, "sessions.json"),
         },
-        async (client, count) => {
+        async (client, count, methods) => {
           const t1 = await run(client, { prompt: "turn 1" });
           assert.equal(t1.res.isError, false);
           const sid = t1.body.session_id as string;
@@ -1232,6 +1196,15 @@ describe("authentication and child start", () => {
           const t3 = await run(client, { session_id: sid, prompt: "after crash" });
           assert.equal(count("session/load"), 2);
           assert.equal(count("authenticate"), 2);
+          // After the second initialize: load fails, authenticate, load again, then the prompt.
+          const all = methods().filter((m) => m !== "session/set_config_option");
+          assert.deepEqual(all.slice(all.lastIndexOf("initialize")), [
+            "initialize",
+            "session/load",
+            "authenticate",
+            "session/load",
+            "session/prompt",
+          ]);
           assert.equal(t3.res.isError, false);
           assert.equal(t3.body.auth_method, "api-key");
         },
@@ -1407,6 +1380,22 @@ describe("output contracts: digest and json_schema", () => {
       assert.equal(echo.isError, true);
       assert.equal(parseToolJson(echo).error_code, "schema_mismatch");
       assert.match(parseToolJson(echo).message as string, /reply is not JSON; reply starts: pid=/);
+    });
+  });
+
+  it("redacts the API key and sk- tokens from the schema_mismatch message", async () => {
+    const key = "dummy-key-for-redaction-test";
+    await withMcpClient({ CODEX_API_KEY: key }, async (client) => {
+      const res = await client.callTool({
+        name: "codex_run",
+        arguments: { prompt: "[JSON_LEAK]", json_schema: schema },
+      });
+      assert.equal(res.isError, true);
+      const body = parseToolJson(res);
+      assert.equal(body.error_code, "schema_mismatch");
+      const text = JSON.stringify(body);
+      assert.equal(text.includes(key), false);
+      assert.equal(text.includes("sk-PLANTEDKEY0000"), false);
     });
   });
 

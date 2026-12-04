@@ -28,6 +28,7 @@ import {
   type ErrorCode,
   type RpcErrorShape,
   type SessionMode,
+  type ThoughtMode,
   type TaskType,
   type ToolCallSummary,
   type TurnReport,
@@ -39,6 +40,7 @@ const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const MAX_STDERR_BYTES = 8 * 1024;
 const MAX_TOOL_CALLS = 1000;
 const CLOSING_WAIT_MS = 3000;
+const SHUTTING_DOWN = "Server is shutting down.";
 
 export interface ProgressInfo {
   message: string;
@@ -546,29 +548,24 @@ function parseConfigInfo(res: unknown): ParsedConfigInfo {
     ? (obj.configOptions as Array<Record<string, unknown>>)
     : [];
 
+  const optionValues = (option: Record<string, unknown> | undefined): string[] | null =>
+    Array.isArray(option?.options)
+      ? (option.options as Array<Record<string, unknown>>)
+          .map((o) => o?.value)
+          .filter((v): v is string => typeof v === "string")
+      : null;
+  const currentValue = (option: Record<string, unknown> | undefined): string | null =>
+    typeof option?.currentValue === "string" ? option.currentValue : null;
+
   const modelOption = configOptions.find((c) => c?.id === "model");
-  const liveModels = Array.isArray(modelOption?.options)
-    ? (modelOption.options as Array<Record<string, unknown>>)
-        .map((o) => o?.value)
-        .filter((v): v is string => typeof v === "string")
-    : [];
-  const currentModel =
-    typeof modelOption?.currentValue === "string" ? modelOption.currentValue : null;
+  const liveModels = optionValues(modelOption) ?? [];
+  const currentModel = currentValue(modelOption);
 
   const thoughtOption = configOptions.find((c) => c?.id === "reasoning_effort");
-  const supportedThoughtLevels = Array.isArray(thoughtOption?.options)
-    ? (thoughtOption.options as Array<Record<string, unknown>>)
-        .map((o) => o?.value)
-        .filter((v): v is string => typeof v === "string")
-    : null;
-  const currentThoughtLevel =
-    typeof thoughtOption?.currentValue === "string"
-      ? thoughtOption.currentValue
-      : null;
+  const supportedThoughtLevels = optionValues(thoughtOption);
+  const currentThoughtLevel = currentValue(thoughtOption);
 
-  const modeOption = configOptions.find((c) => c?.id === "mode");
-  const currentMode =
-    typeof modeOption?.currentValue === "string" ? modeOption.currentValue : null;
+  const currentMode = currentValue(configOptions.find((c) => c?.id === "mode"));
 
   return {
     liveModels,
@@ -635,7 +632,7 @@ export class AcpRunner {
       ok: false,
       error: {
         error_code,
-        message,
+        message: redactSecrets(message),
         hint: ERROR_HINTS[error_code],
         session_id,
         usage,
@@ -708,7 +705,7 @@ export class AcpRunner {
       model: string;
       mode: SessionMode;
       reapply: boolean;
-      thoughtMode: "turn1" | "cached_followup" | "cold_load";
+      thoughtMode: ThoughtMode;
       requestedThoughtLevel: ValidatedRequest["thoughtLevel"];
       taskType: TaskType | null;
     },
@@ -834,7 +831,7 @@ export class AcpRunner {
     if (this.shuttingDown) {
       return this.makeError(
         "protocol_error",
-        "Server is shutting down.",
+        SHUTTING_DOWN,
         null,
         null,
         startTime,
@@ -973,7 +970,7 @@ export class AcpRunner {
       if (this.shuttingDown) {
         return this.makeError(
           "protocol_error",
-          "Server is shutting down.",
+          SHUTTING_DOWN,
           this.getSessionIdForError(req.sessionId),
           null,
           startTime,
@@ -1038,7 +1035,7 @@ export class AcpRunner {
         }
         return this.makeError(
           "protocol_error",
-          "Server is shutting down.",
+          SHUTTING_DOWN,
           this.getSessionIdForError(req.sessionId),
           null,
           startTime,
@@ -1075,7 +1072,7 @@ export class AcpRunner {
       let live: LiveConfig;
       let mode: SessionMode;
       let modelPick: { requested?: string; direct?: string };
-      let thoughtMode: "turn1" | "cached_followup" | "cold_load";
+      let thoughtMode: ThoughtMode;
       let errSid: string | null;
       let reapply = false;
       let turnPrompt = req.prompt;

@@ -36,7 +36,7 @@ Run a command in its namespaced form, for example
 
 After a marketplace install, rollback is
 `claude plugin uninstall codex-subagent`. The repository has no published
-marketplace slug yet (owner to set). The plugin uses its own
+marketplace slug yet. The plugin uses its own
 names (`codex-subagent`, `codex_run`, `CODEX_SUBAGENT_*`), so it runs next to
 `agy-subagent`.
 
@@ -132,20 +132,20 @@ Codex accepts a saved ChatGPT login or an API key. The server uses only
 
 This is the list of contract and behaviour changes.
 
-| Area | `agy_run` | `codex_run` | Decided by |
-| --- | --- | --- | --- |
-| `deny_exec` | rejects execute permission requests; warns when it could not | accepted, no effect, no warning; `read_only` is the only hard switch | owner, `concepts_brief.md:281-285` |
-| `DENY_READONLY_EXEC` setting | default `deny_exec` for non-`code` turns | dropped | owner, `concepts_brief.md:281-285` |
-| `read_only` | absent | new boolean; see Session mode | owner, `concepts_brief.md:222-223,281-285` |
-| Sandbox | agy's sandbox; `deny_exec` gates execute requests | the Session mode table; a cold load runs `read-only` | owner, `concepts_brief.md:225-229,303-304` |
-| `/codex-review` | `deny_exec: true` | no `deny_exec`; `workspace-write` with a prompt line | owner, `concepts_brief.md:281-285` |
-| Model aliases | `hydrogen`, `neon`, `carbon`, `orchestrator` | `model_not_found` | owner, `concepts_brief.md:295-296` |
-| Missing tier | falls back to the next model of a ladder (`agy-subagent/README.md:99-107`) | `model_not_found`; no fallback | drafter's reason, from the review at `concepts_brief.md:70-74` |
-| `thought_level` values | fixed list | the model's live list; `ultra` rejected | owner, `concepts_brief.md:297-299`; `ultra`: drafter's reason |
-| Error codes | `agy_missing`, `agy_unauthenticated` | `codex_missing`, `auth_required` | owner, `concepts_brief.md:240-242` |
-| `auth_method` | absent | on every success result | drafter's reason |
-| `warnings` | known-cause and `deny_exec` warnings | never set | `deny_exec` warning: owner, `concepts_brief.md:281-285`; known-cause warnings: drafter's reason |
-| API key | none | `CODEX_API_KEY` only | owner, `concepts_brief.md:317-325` |
+| Area | `agy_run` | `codex_run` |
+| --- | --- | --- |
+| `deny_exec` | rejects execute permission requests; warns when it could not | accepted, no effect, no warning; `read_only` is the only hard switch |
+| `DENY_READONLY_EXEC` setting | default `deny_exec` for non-`code` turns | dropped |
+| `read_only` | absent | new boolean; see Session mode |
+| Sandbox | agy's sandbox; `deny_exec` gates execute requests | the Session mode table; a cold load runs `read-only` |
+| `/codex-review` | `deny_exec: true` | no `deny_exec`; `workspace-write` with a prompt line |
+| Model aliases | `hydrogen`, `neon`, `carbon`, `orchestrator` | `model_not_found` |
+| Missing tier | falls back to the next model of a ladder | `model_not_found`; no fallback |
+| `thought_level` values | fixed list | the model's live list; `ultra` rejected |
+| Error codes | `agy_missing`, `agy_unauthenticated` | `codex_missing`, `auth_required` |
+| `auth_method` | absent | on every success result |
+| `warnings` | known-cause and `deny_exec` warnings | never set |
+| API key | none | `CODEX_API_KEY` only |
 
 ## Errors
 
@@ -182,8 +182,8 @@ form of a key, `Bearer` tokens, or model output (`response`,
 ## Configuration
 
 Each setting is a plugin option, which Claude Code exports as
-`CODEX_SUBAGENT_CFG_<NAME>`. An empty option falls through to the variable
-`CODEX_SUBAGENT_<NAME>`.
+`CODEX_SUBAGENT_CFG_<NAME>`. An empty option, or the value `inherit`, falls
+through to the variable `CODEX_SUBAGENT_<NAME>`.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
