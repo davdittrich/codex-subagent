@@ -1,6 +1,6 @@
 {
   "name": "codex-subagent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run OpenAI Codex models as multi-turn Claude Code subagents behind one MCP tool (codex_run).",
   "author": {
     "name": "Dennis Alexis Valin Dittrich"
