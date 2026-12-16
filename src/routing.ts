@@ -395,13 +395,22 @@ export function summarizeToolErrors(
   return [...byKey.values()];
 }
 
-export type TurnReport = Pick<CodexRunSuccess, "tool_calls" | "tool_errors">;
+export type TurnReport = Pick<CodexRunSuccess, "tool_calls" | "tool_errors" | "warnings">;
+
+// A refused permission request is otherwise invisible: Codex sees a user cancel and the turn can end normally.
+// Names come from the agent, so they are redacted and capped.
+export function refusalWarning(names: readonly string[]): string {
+  const shown = names.slice(0, 10).map((n) => redactSecrets(n).slice(0, 100)).join(", ");
+  const more = names.length > 10 ? ` +${names.length - 10} more` : "";
+  return `Refused a permission request for: ${shown}${more}. Codex may have skipped that call.`;
+}
 
 /** Per-turn report shared by the success result and the schema_mismatch error. */
 export function turnReport(
   turn: {
     toolCalls: Iterable<ToolCallSummary>;
     toolErrors: Iterable<{ tool: string; error: string }>;
+    refused?: Iterable<string>;
   },
   verbose: boolean,
 ): TurnReport {
@@ -409,6 +418,8 @@ export function turnReport(
   if (verbose) report.tool_calls = Array.from(turn.toolCalls);
   const toolErrors = summarizeToolErrors(turn.toolErrors);
   if (toolErrors.length > 0) report.tool_errors = toolErrors;
+  const refused = Array.from(turn.refused ?? []);
+  if (refused.length > 0) report.warnings = [refusalWarning(refused)];
   return report;
 }
 

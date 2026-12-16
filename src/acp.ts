@@ -75,6 +75,7 @@ interface ActiveTurnState {
   toolCallsMap: Map<string, ToolCallSummary>;
   toolErrorsMap: Map<string, { tool: string; error: string }>;
   toolNames: Map<string, string>;
+  refused: Set<string>;
   toolCallsCount: number;
   onProgress?: (info: ProgressInfo) => void;
   onOverflow: () => void;
@@ -447,7 +448,23 @@ class ChildConn {
     }
   }
 
-  // The Codex sandbox modes enforce limits without asking; a request that still arrives is rejected.
+  // A command or network request puts the command in a title, so only an MCP approval's tracked title is used.
+  private recordRefusal(params: unknown): void {
+    const p = (params && typeof params === "object" ? params : {}) as {
+      sessionId?: unknown;
+      toolCall?: { toolCallId?: unknown; name?: unknown; kind?: unknown };
+      _meta?: { is_mcp_tool_approval?: unknown };
+    };
+    const turn = typeof p.sessionId === "string" ? this.activeTurns.get(p.sessionId) : undefined;
+    const { name, kind, toolCallId } = p.toolCall ?? {};
+    const tracked =
+      p._meta?.is_mcp_tool_approval === true && typeof toolCallId === "string"
+        ? turn?.toolCallsMap.get(toolCallId)?.title
+        : undefined;
+    turn?.refused.add(typeof name === "string" ? name : (tracked ?? (typeof kind === "string" ? kind : "unknown")));
+  }
+
+  // The server refuses every request: the sandbox mode covers Codex's own tools, and MCP servers run outside it.
   private resolvePermission(
     params: unknown,
   ): { outcome: "cancelled" } | { outcome: "selected"; optionId: string } {
@@ -458,6 +475,7 @@ class ChildConn {
     const reject =
       options.find((o) => o?.kind === "reject_once") ??
       options.find((o) => typeof o?.kind === "string" && o.kind.startsWith("reject"));
+    this.recordRefusal(params);
     return typeof reject?.optionId === "string"
       ? { outcome: "selected", optionId: reject.optionId }
       : { outcome: "cancelled" };
@@ -922,6 +940,11 @@ export class AcpRunner {
     let stderrOffset = 0;
     let joinedAlone = false;
     let joinSeq = 0;
+    const reportOf = (turn: ActiveTurnState): TurnReport =>
+      turnReport(
+        { toolCalls: turn.toolCallsMap.values(), toolErrors: turn.toolErrorsMap.values(), refused: turn.refused },
+        req.verbose,
+      );
     let turnState: ActiveTurnState | null = null;
     let promptInFlight = false;
     let currentPhase: "session_setup" | "session_load" | "prompt" = "session_setup";
@@ -1234,6 +1257,7 @@ export class AcpRunner {
         toolCallsMap: new Map(),
         toolErrorsMap: new Map(),
         toolNames: new Map(),
+        refused: new Set(),
         toolCallsCount: 0,
         onProgress: opts.onProgress,
         onOverflow: () => {
@@ -1288,13 +1312,7 @@ export class AcpRunner {
         typeof modelUsage?.[0]?.model === "string" ? modelUsage[0].model : null;
 
       const response = turnState.responseChunks.map((c) => c.text).join("");
-      const report = turnReport(
-        {
-          toolCalls: turnState.toolCallsMap.values(),
-          toolErrors: turnState.toolErrorsMap.values(),
-        },
-        req.verbose,
-      );
+      const report = reportOf(turnState);
       const check = req.json ? checkJsonReply(finalMessageText(turnState.responseChunks), req.json.validate) : null;
       const duration_ms = Date.now() - startTime;
 
@@ -1404,6 +1422,7 @@ export class AcpRunner {
           sid,
           null,
           startTime,
+          turnState ? reportOf(turnState) : {},
         );
         const partialText = turnState?.responseChunks.map((c) => c.text).join("") ?? "";
         if (timedOut && !replyOverflowed && partialText && !failed.ok) {
@@ -1443,6 +1462,7 @@ export class AcpRunner {
         finalSid,
         null,
         startTime,
+        turnState ? reportOf(turnState) : {},
       );
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);

@@ -416,6 +416,19 @@ rl.on("line", async (line) => {
     chunk(`perm=${JSON.stringify(permRes.outcome)}`);
   }
 
+  // [PERM_MCP:<server: tool>]: an MCP approval in codex-acp 2.16.0 shape: a tracked call, then a request without a name.
+  const mcp = promptText.match(/\[PERM_MCP:([^\]]+)\]/);
+  if (mcp) {
+    sendUpdate({ sessionUpdate: "tool_call", toolCallId: "tc-mcp", kind: "execute", title: mcp[1], status: "pending" });
+    const permRes = await sendInboundRequest("session/request_permission", {
+      sessionId: sid,
+      toolCall: { toolCallId: "tc-mcp", kind: "execute", status: "pending" },
+      _meta: { is_mcp_tool_approval: true },
+      options: [{ optionId: "cancel", kind: "reject_once" }],
+    });
+    chunk(`perm=${JSON.stringify(permRes.outcome)} `);
+  }
+
   if (has("[TOOL_CALL]")) {
     sendUpdate({
       sessionUpdate: "tool_call",

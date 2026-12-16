@@ -658,6 +658,19 @@ describe("CUJ 5: Agent requests and actionable error mapping", () => {
     });
   });
 
+  it("names a refused permission request in warnings, on success and on a timeout, capped and redacted", async () => {
+    await withMcpClient({}, async (client) => {
+      const warned = async (args: { prompt: string; timeout_ms?: number }) =>
+        JSON.stringify(parseToolJson(await client.callTool({ name: "codex_run", arguments: args })).warnings ?? []);
+      assert.match(await warned({ prompt: "[PERM_MCP:x: write]" }), /Refused a permission request for: x: write/);
+      assert.match(await warned({ prompt: "[PERM_MCP:x: write] [SLOW:2000]", timeout_ms: 500 }), /x: write/);
+      // A command request: its title is the command and must not appear.
+      assert.match(await warned({ prompt: "[PERM_EXEC]" }), /for: execute\./);
+      const long = await warned({ prompt: `[PERM_MCP:sk-${"a".repeat(300)}]` });
+      assert.ok(long.length < 250 && !long.includes("sk-aaaa"), long);
+    });
+  });
+
   it("answers an unexpected agent request with -32601", async () => {
     await withMcpClient({}, async (client) => {
       const body = parseToolJson(

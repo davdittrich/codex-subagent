@@ -36661,7 +36661,7 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 // package.json
 var package_default = {
   name: "codex-subagent",
-  version: "0.1.0",
+  version: "0.1.1",
   description: "Run OpenAI Codex models as multi-turn Claude Code subagents behind one MCP tool (codex_run).",
   repository: "github:davdittrich/codex-subagent",
   license: "MIT",
@@ -36922,11 +36922,18 @@ function summarizeToolErrors(failures) {
   }
   return [...byKey.values()];
 }
+function refusalWarning(names) {
+  const shown = names.slice(0, 10).map((n) => redactSecrets(n).slice(0, 100)).join(", ");
+  const more = names.length > 10 ? ` +${names.length - 10} more` : "";
+  return `Refused a permission request for: ${shown}${more}. Codex may have skipped that call.`;
+}
 function turnReport(turn, verbose) {
   const report = {};
   if (verbose) report.tool_calls = Array.from(turn.toolCalls);
   const toolErrors = summarizeToolErrors(turn.toolErrors);
   if (toolErrors.length > 0) report.tool_errors = toolErrors;
+  const refused = Array.from(turn.refused ?? []);
+  if (refused.length > 0) report.warnings = [refusalWarning(refused)];
   return report;
 }
 function parseCancelGraceMs(raw) {
@@ -37377,10 +37384,19 @@ var ChildConn = class {
       return;
     }
   }
-  // The Codex sandbox modes enforce limits without asking; a request that still arrives is rejected.
+  // A command or network request puts the command in a title, so only an MCP approval's tracked title is used.
+  recordRefusal(params) {
+    const p = params && typeof params === "object" ? params : {};
+    const turn = typeof p.sessionId === "string" ? this.activeTurns.get(p.sessionId) : void 0;
+    const { name, kind, toolCallId } = p.toolCall ?? {};
+    const tracked = p._meta?.is_mcp_tool_approval === true && typeof toolCallId === "string" ? turn?.toolCallsMap.get(toolCallId)?.title : void 0;
+    turn?.refused.add(typeof name === "string" ? name : tracked ?? (typeof kind === "string" ? kind : "unknown"));
+  }
+  // The server refuses every request: the sandbox mode covers Codex's own tools, and MCP servers run outside it.
   resolvePermission(params) {
     const options = params && typeof params === "object" && Array.isArray(params.options) ? params.options : [];
     const reject = options.find((o) => o?.kind === "reject_once") ?? options.find((o) => typeof o?.kind === "string" && o.kind.startsWith("reject"));
+    this.recordRefusal(params);
     return typeof reject?.optionId === "string" ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
   }
   request(method, params) {
@@ -37730,6 +37746,10 @@ var AcpRunner = class {
     let stderrOffset = 0;
     let joinedAlone = false;
     let joinSeq = 0;
+    const reportOf = (turn) => turnReport(
+      { toolCalls: turn.toolCallsMap.values(), toolErrors: turn.toolErrorsMap.values(), refused: turn.refused },
+      req.verbose
+    );
     let turnState = null;
     let promptInFlight = false;
     let currentPhase = "session_setup";
@@ -37995,6 +38015,7 @@ var AcpRunner = class {
         toolCallsMap: /* @__PURE__ */ new Map(),
         toolErrorsMap: /* @__PURE__ */ new Map(),
         toolNames: /* @__PURE__ */ new Map(),
+        refused: /* @__PURE__ */ new Set(),
         toolCallsCount: 0,
         onProgress: opts.onProgress,
         onOverflow: () => {
@@ -38035,13 +38056,7 @@ var AcpRunner = class {
       const modelUsage = promptObj._meta?.quota?.model_usage;
       const ranModel = typeof modelUsage?.[0]?.model === "string" ? modelUsage[0].model : null;
       const response = turnState.responseChunks.map((c) => c.text).join("");
-      const report = turnReport(
-        {
-          toolCalls: turnState.toolCallsMap.values(),
-          toolErrors: turnState.toolErrorsMap.values()
-        },
-        req.verbose
-      );
+      const report = reportOf(turnState);
       const check2 = req.json ? checkJsonReply(finalMessageText(turnState.responseChunks), req.json.validate) : null;
       const duration_ms = Date.now() - startTime;
       this.logEvent("turn_end", {
@@ -38131,7 +38146,8 @@ var AcpRunner = class {
           replyOverflowed ? "ACP response exceeded 4 MiB limit." : timedOut ? `codex_run timed out after ${req.timeoutMs} ms.` : "codex_run was cancelled by the client.",
           sid,
           null,
-          startTime
+          startTime,
+          turnState ? reportOf(turnState) : {}
         );
         const partialText = turnState?.responseChunks.map((c) => c.text).join("") ?? "";
         if (timedOut && !replyOverflowed && partialText && !failed.ok) {
@@ -38162,7 +38178,8 @@ var AcpRunner = class {
         classified.message,
         finalSid,
         null,
-        startTime
+        startTime,
+        turnState ? reportOf(turnState) : {}
       );
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);

@@ -130,9 +130,16 @@ In `read-only` a write does not happen, and a refused command may leave no
 `execute` call in `tool_calls`. A read outside the workspace works, and so does
 web search. Whether Codex runs shell commands in this mode is not recorded
 (`docs/live-smoke.md`, item 3). `deny_exec` is accepted and has no effect;
-`read_only` is the only hard switch. The Codex sandbox modes enforce their
-limits without asking; if a permission request still arrives, the server
-rejects it.
+`read_only` is the only hard switch. The server rejects every permission
+request. A turn with a rejected request names the tool in `warnings`, on success
+and on error.
+
+MCP servers run outside the Codex sandbox, and Codex can ask before an MCP tool
+call. To trust a tool, set its `approval_mode = "approve"` under
+`mcp_servers.<server>.tools.<tool>` in your
+[Codex config](https://developers.openai.com/codex/config-reference). It then
+runs in `read-only` sessions too, outside the sandbox. Some Codex versions still
+ask ([openai/codex#20289](https://github.com/openai/codex/issues/20289)).
 
 ## `thought_level`
 
