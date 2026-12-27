@@ -1,13 +1,12 @@
 # codex-subagent
 
-Run OpenAI Codex models as subagents inside Claude Code.
+Run OpenAI Codex models as subagents inside Claude Code, agy, Qwen Code and pi.
 
-`codex-subagent` is a Claude Code plugin. It adds one MCP tool, `codex_run`,
-and four slash commands: `/codex-subagent:codex`, `/codex-subagent:codex-search`,
-`/codex-subagent:codex-review` and `/codex-subagent:codex-models`. Claude Code's
-built-in subagents run Anthropic models only. This plugin lets Claude hand a
-task to Codex, read the answer, and continue the same Codex session on the next
-turn.
+`codex-subagent` is a plugin that adds one MCP tool, `codex_run`. Your coding
+agent hands a task to Codex, reads the answer, and continues the same Codex
+session on the next turn. Four slash commands call the tool for you:
+`/codex-subagent:codex`, `/codex-subagent:codex-search`,
+`/codex-subagent:codex-review` and `/codex-subagent:codex-models`.
 
 Under the hood the server starts one `codex-acp` child process (package
 `@agentclientprotocol/codex-acp`, which wraps `codex app-server`) and speaks the
@@ -31,23 +30,65 @@ What you get:
 
 ## Install
 
+Install the plugin in the agent that calls `codex_run`: Claude Code, agy, Qwen
+Code or pi. Do not add it to Codex. An agent must not call itself, so the
+server hides `codex_run` from Codex. It also hides `codex_run` from an agent
+that works on a task for Codex, if each agent on the way passes
+`CODEX_SUBAGENT_DEPTH` on.
+
+The repository ships a built bundle (`dist/server.cjs`), so nothing needs a
+local build.
+
+### Claude Code
+
 Add the repository as a marketplace, then install the plugin:
 
-```text
-/plugin marketplace add davdittrich/codex-subagent
-/plugin install codex-subagent@codex-subagent
+```bash
+claude plugin marketplace add davdittrich/codex-subagent
+claude plugin install codex-subagent@codex-subagent
 ```
 
-To try it from a clone instead:
+To try it from a clone, or to remove it:
 
 ```bash
 claude --plugin-dir /path/to/codex-subagent
+claude plugin uninstall codex-subagent
 ```
 
-The repository ships a built bundle (`dist/server.cjs`), so nothing needs a
-local build. Claude Code namespaces plugin commands, so run
-`/codex-subagent:codex <task>`. To remove the plugin, run
-`claude plugin uninstall codex-subagent`.
+### agy
+
+```bash
+agy plugin install https://github.com/davdittrich/codex-subagent
+```
+
+A headless run (`agy -p`) cannot ask you for permission. For such runs, add
+`"mcp(codex-subagent/*)"` to `permissions.allow` in
+`~/.gemini/antigravity-cli/settings.json`.
+
+### Qwen Code
+
+```bash
+qwen extensions install https://github.com/davdittrich/codex-subagent:codex-subagent
+```
+
+Qwen Code ends an MCP call after 10 minutes by default.
+
+### pi
+
+```bash
+pi install git:github.com/davdittrich/codex-subagent
+```
+
+### In every agent
+
+- Pass `cwd`, the absolute path of your project, when you start a session.
+  agy starts the server in the plugin directory. There, a call without `cwd`
+  returns `invalid_request`.
+- The skill `codex-subagent` tells the agent when and how to call `codex_run`.
+  The slash commands work in Claude Code and Qwen Code.
+- Plugin options exist only in Claude Code. In the other agents, set the
+  `CODEX_SUBAGENT_<NAME>` variables before you start the agent. See
+  [Configuration](#configuration).
 
 ## Quick look
 
@@ -321,7 +362,9 @@ form of a key, `Bearer` tokens, or model output (`response`,
 
 Each setting is a plugin option, which Claude Code exports as
 `CODEX_SUBAGENT_CFG_<NAME>`. An empty option, or the value `inherit`, falls
-through to the variable `CODEX_SUBAGENT_<NAME>`.
+through to the variable `CODEX_SUBAGENT_<NAME>`. In every other agent, set that
+variable. The server also sets `CODEX_SUBAGENT_DEPTH=1` for Codex, which hides
+`codex_run` inside a delegated task.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
