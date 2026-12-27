@@ -10,9 +10,9 @@ Set `model` and `thought_level` to the `--model` and `--effort` values when
 given, verbatim; otherwise omit them.
 Next, strip a skill token if present: `/name` or `/plugin:name`, without the
 slash. The rest is the review target.
-Call `codex_run` with `task_type: "review"` and `skill` set to the skill name
-when a token was given. The review runs in workspace-write mode, so the
-reviewer can run tests.
+Call `codex_run` with `task_type: "review"`, `cwd` set to the project root, and
+`skill` set to the skill name when a token was given. The review runs in
+workspace-write mode, so the reviewer can run tests.
 Start `prompt` with "Do not create, edit or delete files."
 With a skill, follow it with "Review <the target>".
 Without a skill, follow it with "Critique <the target>; verified bugs and risks

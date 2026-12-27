@@ -1,6 +1,6 @@
 {
   "name": "codex-subagent",
-  "description": "OpenAI Codex subagents for Claude Code",
+  "description": "OpenAI Codex subagents for coding agents",
   "owner": {
     "name": "Dennis Alexis Valin Dittrich"
   },
@@ -8,7 +8,7 @@
     {
       "name": "codex-subagent",
       "source": "./",
-      "description": "Run OpenAI Codex models as multi-turn Claude Code subagents behind one MCP tool (codex_run)."
+      "description": "Run OpenAI Codex models as multi-turn subagents for coding agents behind one MCP tool (codex_run)."
     }
   ]
 }

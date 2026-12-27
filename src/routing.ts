@@ -542,12 +542,13 @@ export function buildTurn1Prompt(prompt: string, effectiveTaskType: TaskType): s
 }
 
 // Plugin config (userConfig, exported as CODEX_SUBAGENT_CFG_<NAME>) beats CODEX_SUBAGENT_<NAME>.
+// Some clients pass ${user_config.x} through unexpanded: that counts as unset.
 export function readSetting(
   name: string,
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   const cfg = env[`CODEX_SUBAGENT_CFG_${name}`]?.trim();
-  if (cfg && cfg !== "inherit") return cfg;
+  if (cfg && cfg !== "inherit" && !cfg.startsWith("${user_config.")) return cfg;
   return env[`CODEX_SUBAGENT_${name}`];
 }
 

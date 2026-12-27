@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "codex-subagent": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/dist/server.cjs"
+      ],
+      "timeoutSeconds": 1800
+    }
+  }
+}

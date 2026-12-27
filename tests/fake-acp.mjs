@@ -484,6 +484,7 @@ rl.on("line", async (line) => {
       data: process.env.CLAUDE_PLUGIN_DATA ?? null,
       marker: process.env.CHILD_ENV_MARKER ?? null,
       path: process.env.PATH ?? null,
+      depth: process.env.CODEX_SUBAGENT_DEPTH ?? null,
     };
     chunk(`env=${JSON.stringify(seen)}\n`);
   }

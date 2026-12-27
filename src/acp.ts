@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import {
   authMethod,
@@ -160,9 +161,13 @@ class ChildConn {
     const [exe, ...args] = cmd;
     this.child = spawn(exe!, args, {
       // Child tooling expands ${CLAUDE_PLUGIN_ROOT} in other plugins' hooks; ours would break them.
-      env: Object.fromEntries(
-        Object.entries(process.env).filter(([k]) => !k.startsWith("CLAUDE_PLUGIN_")),
-      ),
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([k]) => !k.startsWith("CLAUDE_PLUGIN_")),
+        ),
+        // A codex_run reached from inside this child, through any agent, hides itself.
+        CODEX_SUBAGENT_DEPTH: "1",
+      },
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
@@ -879,6 +884,17 @@ export class AcpRunner {
         "invalid_request",
         `cwd "${req.cwdExplicit}" does not match cached session cwd "${cached.cwd}".`,
         req.sessionId!,
+        null,
+        startTime,
+      );
+    }
+
+    // Some clients start the server in its plugin directory: that is never the caller's project.
+    if (!cached && req.cwdExplicit === undefined && process.cwd() === path.resolve(__dirname, "..")) {
+      return this.makeError(
+        "invalid_request",
+        "No cwd was given, and this server runs in its own plugin directory. Pass cwd with the absolute path of the project.",
+        null,
         null,
         startTime,
       );

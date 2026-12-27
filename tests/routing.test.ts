@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   validateRequest,
   parseAcpCmd,
@@ -45,11 +46,37 @@ const API_KEY_LIVE = [
   "gpt-5.5",
 ];
 
+const readJson = (rel: string) => JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8"));
+const inRepo = (rel: string) => fileURLToPath(new URL(`../${rel}`, import.meta.url));
+
 describe("release version", () => {
-  it("keeps .claude-plugin/plugin.json in step with package.json", () => {
-    const read = (rel: string) =>
-      JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")) as { version: string };
-    assert.equal(read("../.claude-plugin/plugin.json").version, read("../package.json").version);
+  it("keeps every manifest in step with package.json", () => {
+    const { version } = readJson("../package.json");
+    const lock = readJson("../package-lock.json");
+    assert.equal(lock.version, version);
+    assert.equal(lock.packages[""].version, version);
+    assert.equal(readJson("../.claude-plugin/plugin.json").version, version);
+    assert.equal(readJson("../.antigravity-plugin/plugin.json").version, version);
+  });
+});
+
+describe("manifest server paths", () => {
+  it("points mcp_config.json at the built server", () => {
+    const server = readJson("../mcp_config.json").mcpServers["codex-subagent"];
+    const args = server.args as string[];
+    assert.equal(args[0], "${PLUGIN_ROOT}/dist/server.cjs");
+    assert.ok(existsSync(args[0]!.replace("${PLUGIN_ROOT}/", inRepo(""))));
+  });
+
+  it("registers the built server from the pi extension", async () => {
+    const { pi } = readJson("../package.json");
+    const extension = await import(new URL(`../${pi.extensions[0]}`, import.meta.url).href);
+    const registered: [string, { args: string[] }][] = [];
+    extension.default({
+      registerMcpServer: (name: string, config: { args: string[] }) => registered.push([name, config]),
+    });
+    assert.equal(registered[0]![0], "codex-subagent");
+    assert.equal(registered[0]![1].args[0], inRepo("dist/server.cjs"));
   });
 });
 
