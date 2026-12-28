@@ -1,6 +1,6 @@
 {
   "name": "codex-subagent",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Run OpenAI Codex models as multi-turn subagents for coding agents behind one MCP tool (codex_run).",
   "repository": "github:davdittrich/codex-subagent",
   "license": "MIT",
