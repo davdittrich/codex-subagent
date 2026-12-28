@@ -23,7 +23,7 @@ import {
   appendOutputContract,
   appendSkillContract,
   readSetting,
-  resolveSkill,
+  resolveSkills,
   type CodexRunError,
   type CodexRunSuccess,
   type ErrorCode,
@@ -1300,7 +1300,7 @@ export class AcpRunner {
             text: appendOutputContract(
               appendSkillContract(
                 turnPrompt,
-                resolveSkill(req.skill, readSetting("REVIEW_SKILL"), effectiveTaskType),
+                resolveSkills(req.skills, readSetting("REVIEW_SKILL"), effectiveTaskType),
               ),
               req.digest,
               req.json?.schema,

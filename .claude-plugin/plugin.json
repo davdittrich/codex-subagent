@@ -34,11 +34,20 @@
       }
     }
   },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/typed-skills.mjs\" codex" }
+        ]
+      }
+    ]
+  },
   "userConfig": {
     "review_skill": {
       "type": "string",
       "title": "Default review skill",
-      "description": "Codex skill used on review turns that pass no skill. Empty or inherit: use CODEX_SUBAGENT_REVIEW_SKILL, else none.",
+      "description": "Codex skills, separated by spaces, used on review turns that pass none. Empty or inherit: use CODEX_SUBAGENT_REVIEW_SKILL, else none.",
       "default": ""
     },
     "cancel_grace_ms": {

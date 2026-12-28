@@ -489,15 +489,16 @@ sk-BOGUS***********7890" as an agent message (`q13-bogus-api-key.ndjson:11`).
   ids is checked as one text, as in agy. The parsed value is
   `structured_output`; `response` stays the full joined text. A failing
   check returns `schema_mismatch` and keeps the session.
-* `skill` (string): appends an instruction to follow the named skill, read
-  its `SKILL.md`, and reply `SKILL_NOT_FOUND` if it has no such skill.
+* `skill` (string): one or more names; appends an instruction to follow the named
+  skills in order, read each `SKILL.md`, and reply `SKILL_NOT_FOUND` with the
+  missing names.
   Codex looks in its own skill set (`~/.codex/skills`, as the read at
   `q6-workspace-edit.ndjson:37` shows). Claude Code plugin skills are not
   there, and agy's `agy plugin import claude` has no Codex counterpart. The
   option is kept for contract parity.
 * `REVIEW_SKILL` setting: the `skill` used on `review` turns that pass
   none. It has no default. When it is unset, a `review` turn without
-  `skill` gets no skill instruction (`resolveSkill` in `src/routing.ts`).
+  `skill` gets no skill instruction (`resolveSkills` in `src/routing.ts`).
 
 ### Errors
 
@@ -532,10 +533,9 @@ kind wins) and passes `--model` and `--effort` verbatim as `model` and
 * `/codex-search <question>` calls `codex_run` with `task_type: "search"`
   and returns the reply with every source URL verbatim.
 * `/codex-review <target>` calls `codex_run` with `task_type: "review"`,
-  `digest: true` unless `--no-digest` is given, and `skill` when the user
-  gives a skill name. It runs in `workspace-write`, so the reviewer can
-  run tests. Its prompt starts with "Do not create, edit or delete files."
-  This is a soft control: the sandbox still allows writes.
+  `digest: true` unless `--no-digest` is given. It runs in `workspace-write`,
+  so the reviewer can run tests. Its prompt starts with "Do not create, edit
+  or delete files." This is a soft control: the sandbox still allows writes.
 * `/codex-models` calls `codex_run` with `prompt: "list models"` and
   `model: "__list_models__"`, then prints the ids after "Live models:" in
   the `model_not_found` message. On `auth_required` or `codex_missing` it

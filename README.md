@@ -85,7 +85,7 @@ pi install git:github.com/davdittrich/codex-subagent
   agy starts the server in the plugin directory. There, a call without `cwd`
   returns `invalid_request`.
 - The skill `codex-subagent` tells the agent when and how to call `codex_run`.
-  The slash commands work in Claude Code and Qwen Code.
+  The slash commands work in Claude Code, Qwen Code and pi.
 - Plugin options exist only in Claude Code. In the other agents, set the
   `CODEX_SUBAGENT_<NAME>` variables before you start the agent. See
   [Configuration](#configuration).
@@ -213,10 +213,11 @@ second call on a session that is still running returns `session_busy`.
 
 - `digest` (boolean): asks for findings with `file:line` references and no
   file echoes.
-- `skill` (string): the name of a skill that Codex has installed, as `skill` or
-  `plugin:skill`. The server appends an instruction to read that skill's
-  `SKILL.md` and follow it. Codex answers `SKILL_NOT_FOUND` when it lacks the
-  skill. Codex reads skills from `~/.codex/skills`.
+- `skill` (string): one or more skills that Codex has installed, as `skill` or
+  `plugin:skill`, separated by spaces or commas. The server appends an
+  instruction to read each `SKILL.md` and follow it. If Codex lacks one of
+  them, it does no work and answers `SKILL_NOT_FOUND` with the missing names.
+  Codex reads skills from `~/.codex/skills`.
 - `json_schema` (object): the server checks the reply against the schema and
   returns the parsed value in `structured_output`. The reply must be bare JSON
   or one fenced `json` block; prose around it fails. A failing reply returns
@@ -230,9 +231,9 @@ Claude Code shows plugin commands with the plugin prefix.
 
 | Command | Action |
 | --- | --- |
-| `/codex-subagent:codex [--digest] <task>` | Run `codex_run` with the default task type. No digest unless you pass `--digest`. |
-| `/codex-subagent:codex-search [--digest] <question>` | Run a `search` turn and keep every source URL. No digest unless you pass `--digest`. |
-| `/codex-subagent:codex-review [/skill] [--no-digest] <target>` | Run a `review` turn. Digest on unless you pass `--no-digest`. |
+| `/codex-subagent:codex [/skill ...] [--digest] <task>` | Run `codex_run` with the default task type. No digest unless you pass `--digest`. |
+| `/codex-subagent:codex-search [/skill ...] [--digest] <question>` | Run a `search` turn and keep every source URL. No digest unless you pass `--digest`. |
+| `/codex-subagent:codex-review [/skill ...] [--no-digest] <target>` | Run a `review` turn. Digest on unless you pass `--no-digest`. |
 | `/codex-subagent:codex-models` | List the live model ids. |
 
 The three task commands also accept `--model <tier|id>` and
@@ -243,11 +244,25 @@ each kind wins.
 
 `/codex-subagent:codex-review` runs in `workspace-write` mode so the reviewer
 can run tests, and its prompt starts with "Do not create, edit or delete
-files." Name a skill before the target, for example
-`/codex-subagent:codex-review /code-review src/acp.ts`. Claude passes only the
-name; Codex reads the skill itself. Without a skill, the command asks for a
-critique with verified bugs and risks and `file:line` evidence. The
-`REVIEW_SKILL` setting supplies a default skill.
+files." Without a skill, the command asks for a critique with verified bugs and
+risks and `file:line` evidence. The `REVIEW_SKILL` setting supplies default
+skills.
+
+### Skills in a command
+
+The task, search and review commands take any number of skills before the text,
+for example `/codex-subagent:codex-review /kaizen /good-code src/acp.ts`. Any
+skill that Codex has will do. Codex follows them in the order you typed. A
+skill typed before the command stays with the agent you type in.
+
+- Claude Code removes typed skills from a command's arguments. A hook of this
+  plugin, a small Node script that runs on each prompt, reads them from the
+  line you typed. If you turn hooks off, name the skills in words.
+- Qwen Code and pi pass the whole line to the command.
+- agy has no plugin commands. Name the skills in your request: "Let Codex
+  review src/acp.ts with the skills kaizen and good-code."
+- End a directory target of one part with a slash, such as `/tmp/`. Without it,
+  the target reads as a skill.
 
 ### Examples
 
@@ -370,7 +385,7 @@ variable. The server also sets `CODEX_SUBAGENT_DEPTH=1` for Codex, which hides
 | --- | --- | --- |
 | `ACP_CMD` | `["codex-acp"]` | JSON array: the command that starts `codex-acp` |
 | `CANCEL_GRACE_MS` | `5000` | wait for a cancelled turn before the child is retired |
-| `REVIEW_SKILL` | none | Codex skill for `review` turns that pass none |
+| `REVIEW_SKILL` | none | Codex skills for `review` turns that pass none, separated by spaces |
 | `LOG_FILE` | none | path of a JSONL lifecycle log; no log when unset |
 
 ## Tested versions

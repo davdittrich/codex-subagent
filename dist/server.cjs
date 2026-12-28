@@ -36677,6 +36677,9 @@ var package_default = {
     ],
     skills: [
       "./skills"
+    ],
+    prompts: [
+      "./commands/*.md"
     ]
   },
   scripts: {
@@ -36713,17 +36716,19 @@ var ERROR_HINTS = {
 };
 var DIGEST_CONTRACT = "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest \u2014 key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 var SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
-function resolveSkill(requested, envReviewSkill, effectiveTaskType) {
-  if (requested) return requested;
-  const fallback = envReviewSkill?.trim();
-  return effectiveTaskType === "review" && fallback && SKILL_NAME.test(fallback) ? fallback : void 0;
+function parseSkills(value) {
+  return [...new Set(value.split(/[\s,]+/).filter(Boolean).map((name) => name.replace(/^[/$]/, "")))];
 }
-function appendSkillContract(prompt, skill) {
-  if (!skill) return prompt;
+function resolveSkills(requested, envReviewSkill, effectiveTaskType) {
+  return requested ?? (effectiveTaskType === "review" ? parseSkills(envReviewSkill ?? "") : []);
+}
+function appendSkillContract(prompt, skills) {
+  if (!skills.length) return prompt;
+  const names = skills.map((skill) => `\`${skill}\``).join(", ");
   return prompt + `
 
 ---
-SKILL: Follow your installed skill \`${skill}\` for this task. Read its SKILL.md and any file it points to; resolve relative paths against that skill's directory. If you have no such skill, reply SKILL_NOT_FOUND and stop.`;
+SKILL: Follow these installed skills of yours for this task, in this order: ${names}. Before any work, read the SKILL.md of each and any file it points to; resolve relative paths against that skill's directory. If you lack any of them, reply SKILL_NOT_FOUND with every missing name and stop.`;
 }
 function appendOutputContract(prompt, digest, jsonSchema) {
   let out = digest ? prompt + DIGEST_CONTRACT : prompt;
@@ -36847,8 +36852,9 @@ function validateRequest(raw) {
   if (obj.digest !== void 0 && typeof obj.digest !== "boolean") {
     return invalidError("digest must be a boolean when set.");
   }
-  if (obj.skill !== void 0 && (typeof obj.skill !== "string" || !SKILL_NAME.test(obj.skill))) {
-    return invalidError("skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
+  const skills = typeof obj.skill === "string" ? parseSkills(obj.skill) : void 0;
+  if (obj.skill !== void 0 && !(skills?.length && skills.every((name) => SKILL_NAME.test(name)))) {
+    return invalidError("skill must hold one or more names of [A-Za-z0-9_.:-], 1-100 characters each, when set.");
   }
   let json2;
   if (obj.json_schema !== void 0) {
@@ -36888,7 +36894,7 @@ function validateRequest(raw) {
       readOnly: obj.read_only,
       timeoutMs,
       digest: obj.digest ?? false,
-      skill: obj.skill,
+      skills,
       json: json2
     }
   };
@@ -38062,7 +38068,7 @@ var AcpRunner = class {
             text: appendOutputContract(
               appendSkillContract(
                 turnPrompt,
-                resolveSkill(req.skill, readSetting("REVIEW_SKILL"), effectiveTaskType)
+                resolveSkills(req.skills, readSetting("REVIEW_SKILL"), effectiveTaskType)
               ),
               req.digest,
               req.json?.schema
@@ -38280,7 +38286,7 @@ var tool = server.registerTool(
       ),
       digest: external_exports.boolean().optional().describe("Append a digest contract: findings with file:line, no file echoes."),
       skill: external_exports.string().optional().describe(
-        "Name of a skill in Codex's own skill set (~/.codex/skills). Review turns default to the REVIEW_SKILL setting. Codex replies SKILL_NOT_FOUND if it lacks the skill."
+        "One or more skills of Codex's own skill set (~/.codex/skills), separated by spaces, to follow in that order. Pass every skill the user names for Codex. Review turns default to the REVIEW_SKILL setting. Codex replies SKILL_NOT_FOUND with the names it lacks."
       ),
       json_schema: external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe(
         "JSON Schema the reply must match; parsed value in structured_output, else error schema_mismatch."

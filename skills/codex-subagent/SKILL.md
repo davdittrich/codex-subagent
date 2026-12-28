@@ -30,7 +30,10 @@ Prefer native `Read`, `Grep`, or `WebSearch` for small local lookups.
 
 - Pass `cwd` with the absolute project root on a new session.
 - Pass `digest: true` for findings with `file:line` and no file echoes.
-- Pass `skill` to have Codex follow one of its own skills (`~/.codex/skills`).
+- Pass `skill` with one or more of Codex's own skills, separated by spaces, for
+  example `skill: "kaizen good-code"`. Codex follows them in that order. Pass
+  every skill that the user names for Codex, and leave those skills to Codex. Codex
+  reads them from `~/.codex/skills`.
 - Pass `json_schema` to get a validated `structured_output`; a mismatch returns
   `schema_mismatch` and keeps the session.
 - A wrong `model` id returns `model_not_found` with the live ids.

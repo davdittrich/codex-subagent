@@ -73,7 +73,7 @@ const tool = server.registerTool(
         .string()
         .optional()
         .describe(
-          "Name of a skill in Codex's own skill set (~/.codex/skills). Review turns default to the REVIEW_SKILL setting. Codex replies SKILL_NOT_FOUND if it lacks the skill.",
+          "One or more skills of Codex's own skill set (~/.codex/skills), separated by spaces, to follow in that order. Pass every skill the user names for Codex. Review turns default to the REVIEW_SKILL setting. Codex replies SKILL_NOT_FOUND with the names it lacks.",
         ),
       json_schema: z
         .record(z.string(), z.unknown())
