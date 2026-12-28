@@ -232,7 +232,7 @@ Claude Code shows plugin commands with the plugin prefix.
 | --- | --- |
 | `/codex-subagent:codex [--digest] <task>` | Run `codex_run` with the default task type. No digest unless you pass `--digest`. |
 | `/codex-subagent:codex-search [--digest] <question>` | Run a `search` turn and keep every source URL. No digest unless you pass `--digest`. |
-| `/codex-subagent:codex-review [--no-digest] [/skill] <target>` | Run a `review` turn. Digest on unless you pass `--no-digest`. |
+| `/codex-subagent:codex-review [/skill] [--no-digest] <target>` | Run a `review` turn. Digest on unless you pass `--no-digest`. |
 | `/codex-subagent:codex-models` | List the live model ids. |
 
 The three task commands also accept `--model <tier|id>` and

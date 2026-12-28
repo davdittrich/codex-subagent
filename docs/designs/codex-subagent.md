@@ -532,8 +532,8 @@ kind wins) and passes `--model` and `--effort` verbatim as `model` and
 * `/codex-search <question>` calls `codex_run` with `task_type: "search"`
   and returns the reply with every source URL verbatim.
 * `/codex-review <target>` calls `codex_run` with `task_type: "review"`,
-  `digest: true` unless `--no-digest` is given, and `skill` when a
-  `/name` token is given. It runs in `workspace-write`, so the reviewer can
+  `digest: true` unless `--no-digest` is given, and `skill` when the user
+  gives a skill name. It runs in `workspace-write`, so the reviewer can
   run tests. Its prompt starts with "Do not create, edit or delete files."
   This is a soft control: the sandbox still allows writes.
 * `/codex-models` calls `codex_run` with `prompt: "list models"` and
@@ -560,7 +560,7 @@ This is the one list of contract and behaviour changes. The README copies it.
 | `DENY_READONLY_EXEC` setting | default `deny_exec` for non-`code` turns | dropped | owner, `concepts_brief.md:281-285` |
 | `read_only` | absent | new boolean; see Session mode | owner, `concepts_brief.md:222-223,281-285` |
 | Sandbox | agy's sandbox; `deny_exec` gates execute requests | the Session mode table; a cold load runs `read-only` | owner, `concepts_brief.md:225-229,303-304` |
-| `/codex-review` | `deny_exec: true` | no `deny_exec`; `workspace-write` with a prompt line | owner, `concepts_brief.md:281-285` |
+| `/codex-review` | no `deny_exec`; agy's sandbox | no `deny_exec`; `workspace-write` with a prompt line | owner, `concepts_brief.md:281-285` |
 | Model aliases | `hydrogen`, `neon`, `carbon`, `orchestrator` | `model_not_found` | owner, `concepts_brief.md:295-296` |
 | Missing tier | falls back to the next model of a ladder (`agy-subagent/README.md:99-107`) | `model_not_found`; no fallback | drafter's reason, from the review at `concepts_brief.md:70-74` |
 | `thought_level` values | fixed list | the model's live list; `ultra` rejected | owner, `concepts_brief.md:297-299`; `ultra`: drafter's reason |
@@ -919,7 +919,7 @@ it inside the phase before the next one starts. Phase 4 is the stop point.
     "[--digest] [--model m] [--effort e] <question to research>".
   * `codex-review.md`: description "Review of code, a diff, or a plan by an
     OpenAI Codex subagent"; argument-hint
-    "[--no-digest] [--model m] [--effort e] [/skill] <files, diff, or plan to review>".
+    "[/skill] [--no-digest] [--model m] [--effort e] <files, diff, or plan to review>".
     The prompt is "Do not create, edit or delete files." followed by
     "Review <target>" with a skill, else "Critique <target>; verified bugs
     and risks with file:line". Drop agy's `warnings` relay line. On
