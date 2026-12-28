@@ -8,7 +8,7 @@ session on the next turn. Four slash commands call the tool for you:
 `/codex-subagent:codex`, `/codex-subagent:codex-search`,
 `/codex-subagent:codex-review` and `/codex-subagent:codex-models`.
 
-Under the hood the server starts one `codex-acp` child process (package
+The server starts one `codex-acp` child process (package
 `@agentclientprotocol/codex-acp`, which wraps `codex app-server`) and speaks the
 Agent Client Protocol (ACP) to it over stdio.
 
@@ -31,9 +31,9 @@ What you get:
 ## Install
 
 Install the plugin in the agent that calls `codex_run`: Claude Code, agy, Qwen
-Code or pi. Do not add it to Codex. An agent must not call itself, so the
-server hides `codex_run` from Codex. It also hides `codex_run` from an agent
-that works on a task for Codex, if each agent on the way passes
+Code or pi. Do not add it to Codex. An agent must not call itself, so the server
+hides `codex_run` from Codex. It also hides `codex_run` from an agent that works
+on a task for Codex. For this, each agent on the way must pass
 `CODEX_SUBAGENT_DEPTH` on.
 
 The repository ships a built bundle (`dist/server.cjs`), so nothing needs a
@@ -119,10 +119,10 @@ Pass the same `session_id` on the next call to continue the conversation.
    session. If the child died, the server starts a new one, runs
    `session/load`, drops the replayed history, and sets the mode, `model` and
    `thought_level` again.
-3. **Cancellation.** When the caller aborts or `timeout_ms` runs out, the
-   server sends `session/cancel` and waits `CANCEL_GRACE_MS` (default 5 s). If
-   the child stalls while other turns still run, the server retires that child
-   so the other turns finish and the next call starts a fresh one.
+3. **Cancellation.** When the caller aborts or `timeout_ms` runs out, the server
+   sends `session/cancel` and waits `CANCEL_GRACE_MS` (default 5 s). If the
+   child stalls while other turns still run, the server retires that child. The
+   other turns finish, and the next call starts a fresh one.
 4. **Reply shaping.** Before each prompt the server appends the `digest`,
    `skill` and `json_schema` instructions. With `json_schema`, the server
    checks the reply and returns `schema_mismatch` on a failure.
@@ -137,8 +137,9 @@ auth method.
 A tier word matches a live id when it is a whole hyphen-separated part of the
 id. Among matches, the highest version wins. An exact live id passes through
 unchanged. Anything else returns `model_not_found` and lists the live ids. With
-no `model`, the default is `luna`. If no live `luna` exists, every call without
-`model` returns `model_not_found`.
+no `model`, a new session uses `luna`, and a follow-up keeps its session's
+model. If no live `luna` exists, a new session without `model` returns
+`model_not_found`.
 
 On 2026-12-04 the two account types listed these models:
 
@@ -185,11 +186,12 @@ ask ([openai/codex#20289](https://github.com/openai/codex/issues/20289)).
 ## `thought_level`
 
 `thought_level` maps to Codex's `reasoning_effort`. The defaults are `medium`
-for `search`, `high` for `review` and `medium` for `code`. The server checks a
-value you pass against the live list of the session's model, after it sets the
-model. A value outside the list returns `invalid_request` and names the live
-values. The list depends on the model: `gpt-5.6-sol` offers `low` to `ultra`,
-and `gpt-6-luna` offers `low` to `max`.
+for `search`, `high` for `review` and `medium` for `code`. A follow-up without
+`thought_level` keeps its session's level. The server checks a value you pass
+against the live list of the session's model, after it sets the model. A value
+outside the list returns `invalid_request` and names the live values. The list
+depends on the model: `gpt-5.6-sol` offers `low` to `ultra`, and `gpt-6-luna`
+offers `low` to `max`.
 
 The server rejects `ultra`. Codex uses it for automatic task delegation, and the
 cost and behaviour of that work are untested.
@@ -197,9 +199,9 @@ cost and behaviour of that work are untested.
 ## Timeouts
 
 `codex_run` sets no timeout of its own. Pass `timeout_ms` to cap a turn. A real
-review reads many files and can run for a minute or more, so a short cap cuts
-it off. On a timeout the error is `timeout`, with the usage so far and
-`partial_response`, the text Codex had already sent.
+review reads many files and can run for a minute or more, so a short cap cuts it
+off. On a timeout the error is `timeout`. `partial_response` holds any text that
+Codex had already sent.
 
 ## Sessions
 
@@ -214,10 +216,13 @@ second call on a session that is still running returns `session_busy`.
 - `digest` (boolean): asks for findings with `file:line` references and no
   file echoes.
 - `skill` (string): one or more skills that Codex has installed, as `skill` or
-  `plugin:skill`, separated by spaces or commas. The server appends an
-  instruction to read each `SKILL.md` and follow it. If Codex lacks one of
-  them, it does no work and answers `SKILL_NOT_FOUND` with the missing names.
-  Codex reads skills from `~/.codex/skills`.
+  `plugin:skill`, separated by spaces or commas. The server drops a leading `/`
+  or `$` and repeated names. A name takes 1 to 100 characters of
+  `[A-Za-z0-9_.:-]`; otherwise the call returns `invalid_request`. The server
+  tells Codex to read each `SKILL.md` and follow the skills in that order. If
+  Codex lacks one, the instruction is to do no work and to reply
+  `SKILL_NOT_FOUND` with every missing name. Codex reads skills from
+  `~/.codex/skills`.
 - `json_schema` (object): the server checks the reply against the schema and
   returns the parsed value in `structured_output`. The reply must be bare JSON
   or one fenced `json` block; prose around it fails. A failing reply returns
@@ -251,9 +256,10 @@ skills.
 ### Skills in a command
 
 The task, search and review commands take any number of skills before the text,
-for example `/codex-subagent:codex-review /kaizen /good-code src/acp.ts`. Any
-skill that Codex has will do. Codex follows them in the order you typed. A
-skill typed before the command stays with the agent you type in.
+for example `/codex-subagent:codex-review /kaizen /good-code src/acp.ts`. The
+names here are examples: any skill that Codex has installed works. Codex follows
+them in the order you typed. A skill typed before the command stays with the
+agent you type in.
 
 - Claude Code removes typed skills from a command's arguments. A hook of this
   plugin, a small Node script that runs on each prompt, reads them from the
@@ -261,7 +267,7 @@ skill typed before the command stays with the agent you type in.
 - Qwen Code and pi pass the whole line to the command.
 - agy has no plugin commands. Name the skills in your request: "Let Codex
   review src/acp.ts with the skills kaizen and good-code."
-- End a directory target of one part with a slash, such as `/tmp/`. Without it,
+- End a one-part directory target with a slash, such as `/tmp/`. Without it,
   the target reads as a skill.
 
 ### Examples
@@ -273,9 +279,8 @@ skill typed before the command stays with the agent you type in.
 ```
 
 `--digest` asks for findings only: file and line, no echoed code. `--model
-terra` replaces the default `luna` for this one call. The task suits a
-delegate because Codex reads the whole tree and Claude's context sees only the
-short list.
+terra` replaces the default `luna` for this one call. The task suits a delegate:
+Codex reads the whole tree, and Claude's context sees only the short list.
 
 #### Look something up
 
@@ -285,10 +290,10 @@ short list.
 
 The command runs a `search` turn in `read-only` mode and returns every source
 URL as Codex wrote it, adding none. The question spans two releases, so
-`--effort high` raises the level from the `search` default of `medium`. Use
-this command for live facts: the same question sent through
-`/codex-subagent:codex` (task type `code`) found no weather result in one test,
-while `codex-search` returned a figure and a source.
+`--effort high` raises the level from the `search` default of `medium`. Use this
+command for live facts. In one test, `/codex-subagent:codex` (task type `code`)
+found no result for a weather question. `codex-search` returned a figure and a
+source.
 
 #### Review with a skill, a model, and a focused question
 
@@ -296,10 +301,10 @@ while `codex-search` returned a figure and a source.
 /codex-subagent:codex-review /code-review --model sol --effort high src/acp.ts and tests/e2e.test.ts: does a timeout leave the session usable for a follow-up?
 ```
 
-The `/code-review` token names a skill that must exist in `~/.codex/skills`.
-`--model sol --effort high` buys a deeper pass for one hard question. The text
-after the files narrows the review to one behavior, so Codex checks the
-timeout path instead of skimming whole files. Digest stays on by default.
+`/code-review` is an example: name any skill that Codex has installed. `--model
+sol --effort high` buys a deeper pass for one hard question. The text after the
+files narrows the review to one behavior. Codex then checks the timeout path
+instead of skimming whole files. Digest stays on by default.
 
 #### Review without a skill, and keep the full reasoning
 
@@ -307,9 +312,9 @@ timeout path instead of skimming whole files. Digest stays on by default.
 /codex-subagent:codex-review --no-digest --model terra src/routing.ts: for each input validateRequest accepts, name one value that could crash it, and write a failing test for it.
 ```
 
-No skill token means the built-in critique prompt applies, or the `REVIEW_SKILL`
-skill when you set it. `--no-digest` lets Codex return the test code and its
-reasoning in full, which a digest would cut.
+With no skill token, the command sends its built-in critique prompt. If you set
+`REVIEW_SKILL`, the server adds those skills too. `--no-digest` lets Codex
+return the test code and its reasoning in full, which a digest would cut.
 
 #### Find the model ids
 
@@ -360,26 +365,26 @@ Codex accepts a saved ChatGPT login or an API key. The server uses only
 The `codex-acp` child inherits your `~/.codex` skills and `AGENTS.md`. They add
 tokens and steer each turn. In one test, a one-word reply cost 34,927 tokens on
 `gpt-5.6-sol`, and a one-line file task cost 192,941 tokens on `gpt-6-luna`.
-Each figure is one turn on one user's `~/.codex` with `codex-acp` 2.2.2. Parallel
-calls draw on the same ChatGPT usage window as your own Codex work. Inherited
-instructions can also make Codex skip an edit that the sandbox allows: in the
-live smoke, two of four `code` turns wrote no file and cited a ticket rule in
-the user's `AGENTS.md`.
+Each figure is one turn on one user's `~/.codex` with `codex-acp` 2.2.2.
+Parallel calls draw on the same ChatGPT usage window as your own Codex work.
+Inherited instructions can also make Codex skip an edit that the sandbox allows.
+In the live smoke, two of four `code` turns wrote no file and cited a ticket
+rule in the user's `AGENTS.md`.
 
 The model can read any file you can read, and Codex can put key text into a
-reply. The server redacts the exact value of `CODEX_API_KEY` and of
-`OPENAI_API_KEY`, and `sk-` tokens of 6 or more key characters, from error
-messages, the stderr tail and the log file. It does not redact Codex's masked
-form of a key, `Bearer` tokens, or model output (`response`,
-`partial_response`, tool call titles).
+reply. The server redacts secrets from error messages, the stderr tail and the
+log file. It removes the exact values of `CODEX_API_KEY` and `OPENAI_API_KEY`,
+and `sk-` tokens of 6 or more key characters. It does not redact Codex's masked
+form of a key, `Bearer` tokens, or model output (`response`, `partial_response`,
+tool call titles).
 
 ## Configuration
 
 Each setting is a plugin option, which Claude Code exports as
 `CODEX_SUBAGENT_CFG_<NAME>`. An empty option, or the value `inherit`, falls
 through to the variable `CODEX_SUBAGENT_<NAME>`. In every other agent, set that
-variable. The server also sets `CODEX_SUBAGENT_DEPTH=1` for Codex, which hides
-`codex_run` inside a delegated task.
+variable. The server also sets `CODEX_SUBAGENT_DEPTH=1` for Codex (see
+[Install](#install)).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
